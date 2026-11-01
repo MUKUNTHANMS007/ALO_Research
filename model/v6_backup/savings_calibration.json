@@ -1,0 +1,51 @@
+{
+ "images": {
+  "No_Throttle": {
+   "slope": 0.055,
+   "slope_ci90": [
+    -0.148,
+    0.659
+   ],
+   "significant": false,
+   "drift_offset": -0.058,
+   "order_effect": 0.189,
+   "pairs": 95,
+   "zero_image_pairs": 18
+  },
+  "Fast_4G": {
+   "slope": 0.022,
+   "slope_ci90": [
+    -0.143,
+    0.563
+   ],
+   "significant": false,
+   "drift_offset": 0.003,
+   "order_effect": 0.142,
+   "pairs": 96,
+   "zero_image_pairs": 15
+  },
+  "Slow_3G": {
+   "slope": 0.939,
+   "slope_ci90": [
+    0.879,
+    0.973
+   ],
+   "significant": true,
+   "drift_offset": -0.002,
+   "order_effect": 0.001,
+   "pairs": 62,
+   "zero_image_pairs": 22
+  }
+ },
+ "pairing": "adjacent (<1 h apart)",
+ "request_bytes": {
+  "document": 17349,
+  "script": 27417,
+  "stylesheet": 9337,
+  "image": 10572,
+  "font": 33137,
+  "xhr_fetch": 2121,
+  "media": 20777,
+  "other": 21
+ }
+}

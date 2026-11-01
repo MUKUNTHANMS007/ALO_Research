@@ -98,6 +98,7 @@ class PageIn(BaseModel):
     bytes: dict[str, int] = {}    # resource type (document, script, ...) -> transferred bytes that the browser disclosed
     unknown: dict[str, int] = {}  # resource type -> number of requests whose size the browser hides (cross-origin)
     requests: int | None = None
+    third_party: int | None = None  # requests to a host other than the page's own
 
 
 class PredictIn(BaseModel):
@@ -196,6 +197,11 @@ def composition_from_page(page: PageIn):
     comp['total_network_bytes'] = total
     if page.requests:
         comp['request_count'] = page.requests
+    if page.third_party is not None:
+        comp['third_party_request_count'] = max(0, page.third_party)
+    elif page.requests:  # older extension: keep the typical third-party share of the global profile
+        g = PROFILES['_global']
+        comp['third_party_request_count'] = round(page.requests * g['third_party_request_count'] / max(1, g['request_count']))
     return comp
 
 

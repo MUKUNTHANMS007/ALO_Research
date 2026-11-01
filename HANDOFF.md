@@ -2,7 +2,7 @@
 
 Self-contained summary for someone (or an LLM session) with no prior context. `README.md` has the full operating
 notes and `ALO_Training_Report.md` the detailed results; read this file first, then those.
-Written 2026-10-15, updated 2026-10-21 (4-feature predictor, prediction ranges, permutation importance; earlier update 2026-10-17: back-to-back collection finished, models retrained).
+Written 2026-10-15, updated 2026-11-01 (held-out test, 5-feature retrain, extension A/B; see sections 4 and 9; before/after numbers in `RETRAIN_COMPARISON.md`), earlier 2026-10-21 (4-feature predictor, prediction ranges, permutation importance; earlier update 2026-10-17: back-to-back collection finished, models retrained).
 
 ## 1. What the project is for
 
@@ -23,7 +23,7 @@ It is a working prototype by one person on one Windows machine (Python 3.12, git
 | API + dashboard | `api/main.py` (FastAPI: `python -m uvicorn api.main:app --port 8000`), `ui/` (static dashboard served at `/`) |
 | Browser extension | `extension/` (Chrome MV3: `content.js`, `background.js`, `defer_main.js`, `popup.*`) |
 | OS agent | `agent/telemetry.py`, `agent/tray.py`, `agent/alo_agent.pyw`, `demo.py` |
-| Models | `model/alo_et.joblib` (Extra Trees **predictor** on 4 page features + network; also holds the prediction-range table and permutation importance), `model/alo_tree.joblib` (single tree, rule view only), `model/url_profiles.json` (page composition for 279 URLs), `model/savings_calibration.json`; backups in `model/v1_old/`, `model/v2_backup/` |
+| Models | `model/alo_et.joblib` (Extra Trees **predictor** on 5 page features + network since 2026-11-01, 4 before; also holds the prediction-range table and permutation importance), `model/alo_tree.joblib` (single tree, rule view only), `model/url_profiles.json` (page composition for 279 URLs), `model/savings_calibration.json`; backups in `model/v1_old/` ... `model/v4_backup/` (older), `model/v5_backup/` (4-feature predictor, the "before"), `model/v6_backup/` (5-feature predictor, "after retrain 1") |
 
 Data: `collected/runs.csv` (current; collector output), `collected/failed.csv`, `new_preprocessed.csv` (older 71-89 URL
 dataset, now only used to fill in page profiles).
@@ -32,7 +32,7 @@ dataset, now only used to fill in page profiles).
 
 1. **Collect.** For each URL x network the collector loads the page and records load time, bytes per type (document,
    script, stylesheet, image, font, xhr_fetch, media, other), request count (the model uses only total, script and image bytes plus request count).
-2. **Train.** Target = `log1p(page_load_time_ms)` (load times span 0.3-90 s). Inputs = 4 page features (total bytes, script bytes, request count, image bytes) +
+2. **Train.** Target = `log1p(page_load_time_ms)` (load times span 0.3-90 s). Inputs = 5 page features (total bytes, script bytes, request count, image bytes, third-party request count; the last added 2026-11-01) +
    one-hot network profile. Evaluation = cross-validation **grouped by website** (5 folds x 3 repeats); a random split
    leaks because each site appears several times. Never use outcome columns (TTFB, request durations, task times) as
    inputs: that is leakage.
@@ -52,7 +52,8 @@ dataset, now only used to fill in page profiles).
 |---|---|---|---|
 | Guess the median | n/a | ~12 s | n/a |
 | Single tree, bytes + network (rule view only) | 0.698 | 5.0 s | 1.9 s |
-| **Extra Trees, 4 features (current predictor)** | **0.748** | **4.5 s** | **1.6 s** |
+| Extra Trees, 4 features (until 2026-10-31) | 0.748 | 4.5 s | 1.6 s |
+| **Extra Trees, 5 features (current predictor)** | **0.756** | **4.4 s** | **1.6 s** |
 
 - Extra Trees beat the tree in 15/15 paired folds (mean R2 gain +0.050, Wilcoxon p = 0.0001). The 7 other composition features (documents, stylesheets, fonts, XHR, media, other bytes, DOM nodes) were dropped: no change on unseen sites (dR2 +0.003, p = 0.93); script and image bytes are needed. Its `min_samples_leaf=2` was picked
   from {2, 4, 8} on an earlier CV of the same data, so the score is slightly optimistic.
@@ -63,6 +64,12 @@ dataset, now only used to fill in page profiles).
 - Fast 4G is still the weakest: on the 715-run data its slowest 10% of loads (often 3-9 MB pages taking 50-90 s) averaged a 33 s error. Cause not found.
 - **Prediction range (new).** `/api/predict` and `/api/report` return `range` (low-high seconds, baseline and optimized) and the dashboard shows it. The ensemble's tree-vote interval was overconfident (nominal 80% covered 67% of held-out pages), so the range is calibrated on held-out errors per network and predicted-speed bucket. Cross-fitted coverage 77.8% overall (Fast 4G 78%, No_Throttle 79%, Slow 3G 75%). Weakest: predictions >= 8 s on No_Throttle. Covers the prediction only, not the savings.
 - **Importance (permutation on held-out sites, drop in R2):** network 0.98, total bytes 0.23, script bytes 0.14, request count 0.11, image bytes 0.05.
+- **True held-out test (new, 2026-10-21 to 2026-11-01).** 50 websites not in training (`heldout_urls.txt`; `evaluate_heldout.py` scores them), baseline, cold cache, 1x CPU.
+  - *First collection (2026-10-21, `collected/heldout/`; 119 runs / 45 sites scored):* R2 0.275 (95% CI -0.05..0.47), mean error 8.9 s, range coverage 58.8%, far below cross-validation. Slow 3G was fine (R2 0.955, 3.2 s), No_Throttle was worse than guessing (R2 -0.46), and predictions averaged x0.51 of the measured time. Median load was 10.8 s vs 4.9 s in training, with *smaller* pages. That day also had a ~45 min connection outage.
+  - *Control (2026-10-30/31, `collected/control/`):* 30 training sites re-measured on the three networks (87 runs) loaded about as fast as in training (median ratio 0.96 No_Throttle, 0.71 Fast 4G, 1.03 Slow 3G; bytes unchanged), so the setup had not gotten slower. Caveat: this was not the same day as the held-out collection.
+  - *Re-measurement (2026-11-01, `collected/heldout_rerun/`):* the same held-out sites on No_Throttle + Fast 4G (91 runs / 46 sites scored). Median load fell from 11.0 s to 3.1 s on No_Throttle (6.6 s to 4.7 s on Fast 4G), so 2026-10-21 was a bad-connection day. Scored on this data: **R2 0.543 (95% CI 0.22..0.71), mean error 6.0 s, median 1.4 s, range coverage 80.2% (CI 71..88)**; Fast 4G 0.755 / 4.6 s, No_Throttle 0.386 / 7.3 s. The tree scored 0.363, guessing the per-network median -0.06.
+  - *Reading:* the honest accuracy on unseen sites is lower than the cross-validation 0.748 but the intervals overlap (n = 46 sites); the range is calibrated. Weak spot: loads of 8 s or more are under-predicted (x0.40, 57% coverage). Largest misses are pages that stall for reasons not in the inputs (a 10 KB gnu.org page took 66 s once; alibaba.com, techradar.com, globalnews.ca and asahi.com are slow and erratic). Slow 3G was not re-measured, so its figure is from the 2026-10-21 data only (31 runs); the throttle dominates there, so it is less sensitive to the connection.
+  - *Not done:* up-weighting Slow 3G rows (weights 1, 2, 3, 5) changed nothing (CV and held-out R2 within 0.003; network is split on first), so it was not adopted. The model was **not retrained**: the 2026-10-21 runs are contaminated by the bad day, and the re-measured runs are the only clean held-out set, so they were kept out of training.
 - Fast pages are over-predicted, slow ones under-predicted. Slow 3G predictions flatten near 83 s (90 s timeout). Failed loads
   were dropped, so the slowest pages are under-represented.
 
@@ -87,7 +94,7 @@ dataset, now only used to fill in page profiles).
 5. **Browser byte counting is partial.** Chrome hides sizes of cross-origin responses without `Timing-Allow-Origin`; on 3 test
    pages Resource Timing disclosed 44-93% of true bytes. The API prices hidden requests at the median size of their type:
    within 3% of the true total on 2 pages, 65% too high on theguardian.com.
-6. **No true held-out test set.** Evaluation is CV on the training runs only.
+6. **Load time depends on the day's connection.** The same 45 held-out sites took a median 11.0 s on No_Throttle on 2026-10-21 and 3.1 s on 2026-11-01. A held-out score is only meaningful if the collection day was normal; check the median load time against the training median (4.9 s) before trusting a test run. Held-out evaluation now exists (section 4); it is small (46 sites).
 
 ## 6. What was changed (as of 2026-10-17)
 
@@ -96,7 +103,7 @@ dataset, now only used to fill in page profiles).
 - New `train_savings.py` -> `model/savings_calibration.json` (image effect per network from adjacent baseline/`no_images` pairs, with the
   run-order term; median bytes per request by type). The API labels each action `basis: "measured"` (Slow 3G), `"measured-weak"`
   (images on fast links, effect not distinguishable from zero) or `"estimate"` (everything else).
-- `train_model.py` also exports `alo_et.joblib` (4 page features, range table, permutation importance; the extension no longer counts DOM nodes); the API predicts with Extra Trees (falls back to the tree if missing) and keeps the
+- `train_model.py` also exports `alo_et.joblib` (page features listed in `ET_FEATURES`, range table, permutation importance; the extension no longer counts DOM nodes); the API predicts with Extra Trees (falls back to the tree if missing) and keeps the
   tree for the readable "decision path", labelled as a simplified view. The model page shows the current tree vs Extra Trees comparison.
 - `collect.py --paired`: runs a URL's variants consecutively, alternating order, so drift cancels (`plan()`).
 - README, `ALO_Training_Report.md`, `run_tomorrow.bat` updated.
@@ -118,7 +125,8 @@ The retrained models, the final calibration and the full dataset (`collected/run
    original collection script).
 5. Unseen URLs get a global-median profile unless the caller sends `page` bytes (per-site size varies from 146 KB at the 10th
    percentile to 8.2 MB at the 90th). Network profile from RTT is crude. `_apply()` in `api/main.py` is dead code.
-6. Operational: the collection lost ~15 h to laptop sleep / Wi-Fi drops. For long runs set Windows to never sleep while plugged in.
+6. Operational: the collection lost ~15 h to laptop sleep / Wi-Fi drops. For long runs set Windows to never sleep while plugged in. `collect.py --keep-awake` asks Windows not to idle-sleep; a stalled run can still hang (a control run froze for 17 h), so check the log; re-running the same command resumes. `--networks` limits a run to some profiles.
+7. Held-out follow-ups: re-measure Slow 3G on a normal day; grow the held-out set beyond 46 sites; consider adding the re-measured held-out sites to training and collecting a fresh test set (the current one would then no longer be unseen); the under-prediction of loads of 8 s or more on fast links is unexplained.
 
 ## 8. Gotchas
 
@@ -126,3 +134,61 @@ The retrained models, the final calibration and the full dataset (`collected/run
 - A harmless NumPy/SciPy version warning appears in this environment.
 - If the API is unreachable, the dashboard silently falls back to **mock data**: check the bottom-left badge says "Live (API connected)".
 - The OS agent only observes and recommends; it does not change other applications' traffic. Only Windows has been tried.
+
+## 9. Work log 2026-10-30 to 2026-11-01 (for the review)
+
+Question driving this stretch: *is the predictor actually good on websites it has never seen?* Cross-validation said R2 0.748,
+but every site in CV is still a site the collection process chose; there was no separate test. Steps, in order:
+
+1. **Held-out collection** (2026-10-21, finished 2026-10-30): 50 sites not in `urls.txt` (`heldout_urls.txt`), baseline only, 3 networks.
+   Scored with `evaluate_heldout.py`: R2 **0.275**, mean error 8.9 s, range coverage 58.8%, predictions x0.51 of measured.
+   Much worse than CV, but that day's loads were twice as slow as in training (10.8 s vs 4.9 s median) with smaller pages.
+2. **Was it the day or the model?** Control run (2026-10-30/31, `collected/control/`): 30 *training* sites re-measured. They loaded
+   as fast as in training (ratio about 1.0), so the machine/setup had not changed. Not conclusive on its own (different day from
+   the held-out run), so the held-out sites themselves were re-measured on 2026-11-01 (No_Throttle + Fast 4G): median No_Throttle
+   load fell from 11.0 s to 3.1 s. **Oct 21 was a bad-connection day.** Score on the clean day: R2 **0.543** (CI 0.22-0.71), mean
+   error 6.0 s, range coverage 80.2%. Honest accuracy on unseen sites = between CV and the first number, with wide intervals (46 sites).
+3. **Asked: weight Slow 3G more.** Tested weights 1, 2, 3, 5 (CV and held-out): no change (R2 within 0.003). Reason: the trees
+   split on network first, and Slow 3G was already the best-predicted network (held-out R2 0.955). Not adopted. The weak spots
+   were No_Throttle and Fast 4G.
+4. **Why are slow loads under-predicted?** On fast links, loads of 8 s or more are 182 of 713 training runs; they are heavy ad-laden
+   pages (median 5.8 MB, 268 requests, 241 third-party), only 8% have slow first bytes. Tested extra inputs available at
+   prediction time with grouped CV and paired folds: third-party request count helps (+0.008 R2, better in 12/15 folds, p = 0.002;
+   held-out 0.543 -> 0.592); RTT at run time helps more (+0.018) but was rejected because the API already uses the same RTT to pick
+   the simulated profile (latency would be counted twice). **Retrained with 5 features** (`train_model.py`; API `PageIn.third_party`;
+   `extension/content.js` counts requests to other hosts). Result: CV 0.756, mean error 4.44 s, range coverage 77.6%; held-out
+   (clean day) R2 0.592, 5.6 s, coverage 81.3%. Old model kept in `model/v5_backup/`, new in `model/v6_backup/`.
+   Caveat: the collector counts a request as third-party when its host differs from the *listed* URL's host, so a site listed
+   without `www.` that redirects to `www.` counts its own requests as third-party in training data; the extension ignores `www.`.
+5. **More held-out data, started 2026-11-01 (`run_followups.sh`, sequential):** Slow 3G for the first held-out set, then 60 new random
+   sites (`heldout2_urls.txt`, seed 1) on all three networks. This is the independent test of the 5th input (it was chosen after
+   looking at held-out set 1). Parallel runs were avoided on purpose: they distort timings.
+6. **Extension benefit** (`ab_extension.py`, to run once collection ends): same pages with / without the extension, back to back,
+   alternating order, cold cache, Slow 3G and Fast 4G, half image-heavy sites; reports the geometric-mean load-time ratio with a
+   bootstrap interval over sites. Replaces the earlier test (n = 10, 6/30 timeouts, ratio 1.01) that was too noisy to say anything.
+
+New or changed files: `evaluate_heldout.py`, `compare_models.py`, `ab_extension.py`, `run_followups.sh`, `heldout_urls.txt`,
+`heldout2_urls.txt`, `RETRAIN_COMPARISON.md`; `collect.py` (`--keep-awake`, `--networks`, `#` comments in URL files); `train_model.py`,
+`api/main.py`, `extension/content.js` (5th input); data in `collected/heldout*/`, `collected/control/`.
+
+**Pending (results go into `RETRAIN_COMPARISON.md` section 6):** Slow 3G on the first held-out set; held-out-2 scores for the 4- and
+5-feature models; the extension A/B; decision on a final retrain that adds the normal-day held-out sites to training.
+
+**Likely review questions and honest answers**
+- *How accurate is it?* About R2 0.55-0.6, mean error ~5.5 s on unseen sites on a normal day (CV says 0.756, optimistic); the 80% range holds
+  (81% on unseen sites). Best on Slow 3G, weakest on No_Throttle.
+- *Why did the first test look so bad?* The collection day was slow; the same sites loaded 3.5x faster on No_Throttle later. Load time
+  depends on the day's connection, which the model cannot see (the RTT input was rejected, see step 4).
+- *Where does it fail?* Heavy, ad-laden pages that load slowly and erratically (e.g. a 10 KB page that stalled for 66 s once); loads
+  of 8 s or more are still under-predicted.
+- *Does the extension make pages faster?* Not shown yet (step 6 is the test).
+- *Why not just weight Slow 3G?* It was tried; no effect, and it was not where the errors were.
+
+**Paused 2026-11-01 22:40 (laptop closed).** The chain in `run_followups.sh` was stopped by hand. State: Slow 3G re-measurement of the first
+held-out set is 48 of 49 runs done (33 loaded, 15 timed out at 90 s; only vox.com missing) in `collected/heldout_rerun/`; the 60-site
+held-out-2 set (`heldout2_urls.txt`) has not started; `ab_extension.py` has not been run. The model in `model/` is the 5-feature
+one (same as `model/v6_backup/`). **To resume:** keep the laptop awake and online (Windows: never sleep while plugged in), then run
+`bash run_followups.sh` from the repo root. The collector skips runs already recorded, so nothing is repeated. When it ends, run
+`python ab_extension.py`, then `python compare_models.py model/v5_backup model/v6_backup model` and
+`python ab_extension.py --summarize`, and fill the pending table in `RETRAIN_COMPARISON.md` section 6. Runs from a day with a slow
+connection should be discarded: compare the median load time with training (4.9 s) first.

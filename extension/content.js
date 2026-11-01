@@ -63,12 +63,16 @@
   function pageWeight(nav) {
     const bytes = { document: nav.transferSize || 0 }, unknown = {};
     const res = performance.getEntriesByType('resource');
+    // third-party = requests to a host other than the page's own (www. ignored), as the model's training data counts them
+    const own = location.host.replace(/^www\./, '');
+    let third = 0;
     for (const e of res) {
+      try { if (new URL(e.name).host.replace(/^www\./, '') !== own) third++; } catch { /* ignore data: URLs etc. */ }
       const t = typeOf(e);
       if (e.transferSize > 0) bytes[t] = (bytes[t] || 0) + e.transferSize;
       else if (e.encodedBodySize === 0 && e.deliveryType !== 'cache') unknown[t] = (unknown[t] || 0) + 1;
     }
-    return { bytes, unknown, requests: res.length + 1 };
+    return { bytes, unknown, requests: res.length + 1, third_party: third };
   }
 
   addEventListener('load', () => setTimeout(() => {

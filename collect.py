@@ -223,17 +223,18 @@ def is_offline_error(msg):
     return any(m in (msg or '') for m in OFFLINE_ERRORS)
 
 
-def plan(urls, variants, cpus, caches, repeats, paired=False):
+def plan(urls, variants, cpus, caches, repeats, paired=False, networks=None):
     """Run order as (url, network, cpu, cache, variant, repeat) tuples.
     Default is breadth-first: repeat > variant > cpu > cache > network > url (a URL's variants end up hours apart).
     paired: repeat > cpu > cache > network > url > variant, i.e. all variants of one URL + network run back to back,
     with the order alternating between URLs. Variant effects are then differences between adjacent runs, so slow drift
     (CDN warm-up, machine load, time of day) cancels instead of showing up as a fake 'saving'."""
+    networks = networks or list(NETWORK)
     if not paired:
         return [(u, net, c, ca, v, rep) for rep, v, c, ca, net, u in
-                itertools.product(range(1, repeats + 1), variants, cpus, caches, NETWORK, urls)]
+                itertools.product(range(1, repeats + 1), variants, cpus, caches, networks, urls)]
     out = []
-    for rep, c, ca, net in itertools.product(range(1, repeats + 1), cpus, caches, NETWORK):
+    for rep, c, ca, net in itertools.product(range(1, repeats + 1), cpus, caches, networks):
         for i, u in enumerate(urls):
             for v in (variants if i % 2 == 0 else variants[::-1]):
                 out.append((u, net, c, ca, v, rep))
@@ -250,12 +251,18 @@ def main():
     ap.add_argument('--quick', action='store_true', help='smoke test: baseline+no_images, cpu_1x, cold only')
     ap.add_argument('--paired', action='store_true', help='run all variants of a URL + network back to back, alternating '
                     'order (use with --variants baseline,no_images and a new --repeats number); see plan()')
+    ap.add_argument('--keep-awake', action='store_true', help='Windows: ask the OS not to idle-sleep while this process '
+                    'runs (a laptop that sleeps pauses the whole collection; it is released when the process exits)')
     ap.add_argument('--out', default='collected/runs.csv')
     ap.add_argument('--variants', help='comma list, e.g. baseline,no_fonts (default: all)')
     ap.add_argument('--cpus', help='comma list of cpu_1x,cpu_4x (default: both)')
     ap.add_argument('--caches', help='comma list of cold,warm (default: both)')
+    ap.add_argument('--networks', help='comma list of network profiles (default: all)')
     a = ap.parse_args()
-    urls = [u.strip() for u in open(a.urls) if u.strip()][:a.limit]
+    if a.keep_awake and os.name == 'nt':
+        import ctypes  # ES_CONTINUOUS | ES_SYSTEM_REQUIRED: per-process request, undone when the process ends
+        ctypes.windll.kernel32.SetThreadExecutionState(0x80000000 | 0x00000001)
+    urls = [u.strip() for u in open(a.urls) if u.strip() and not u.lstrip().startswith('#')][:a.limit]
     variants = ['baseline', 'no_images'] if a.quick else list(VARIANTS)
     cpus = ['cpu_1x'] if a.quick else list(CPU)
     caches = ['cold'] if a.quick else CACHE
@@ -289,7 +296,7 @@ def main():
                                         if not is_offline_error(r.get('error_message'))}
     new = not os.path.exists(a.out)
 
-    combos = plan(urls, variants, cpus, caches, a.repeats, a.paired)
+    combos = plan(urls, variants, cpus, caches, a.repeats, a.paired, a.networks.split(',') if a.networks else None)
     todo = [c for c in combos if (c[0], c[1], c[2], c[3], c[4], str(c[5])) not in done]
     print(f'{len(combos)} runs planned, {len(combos) - len(todo)} already done, {len(todo)} to go')
     if not todo:

@@ -1,9 +1,12 @@
 """Train the ALO models on collected/runs.csv and export them for the API.
 Outputs: model/alo_et.joblib (predictor), model/alo_tree.joblib (readable rule view), model/url_profiles.json
 
-Predictor: Extra Trees on 4 page features (total bytes, script bytes, request count, image bytes) + network profile.
-Dropping the other 7 of the 11 collected composition features changed nothing on unseen websites (paired grouped CV,
-dR2 +0.003, p = 0.93), while removing script or image bytes did hurt. The 11-feature page profile per URL is still stored
+Predictor: Extra Trees on 5 page features (total bytes, script bytes, request count, image bytes, third-party request
+count) + network profile. Dropping the other 7 of the 11 original composition features changed nothing on unseen websites
+(paired grouped CV, dR2 +0.003, p = 0.93), while removing script or image bytes did hurt. Adding the third-party request
+count helped (dR2 +0.008, better in 12/15 folds, p = 0.002; held-out sites 0.543 -> 0.592). The run-time RTT also helped
+(+0.018) but was not used: in training it is the real link's latency, while at serve time the API derives the simulated
+profile from the same RTT, so it would be counted twice. The page profile per URL is still stored with all features
 because the optimisation-saving estimates use the per-type byte breakdown.
 Rule view: a single decision tree on total bytes + network (the readable explanation shown in the dashboard).
 Also stored with the predictor: a prediction range per network / speed bucket (calibrated on out-of-fold errors, coverage
@@ -23,11 +26,12 @@ from sklearn.tree import DecisionTreeRegressor
 warnings.filterwarnings('ignore')
 
 FEATURES = ['request_count', 'total_network_bytes', 'document_bytes', 'script_bytes', 'stylesheet_bytes',
-            'image_bytes', 'font_bytes', 'xhr_fetch_bytes', 'media_bytes', 'other_bytes', 'dom_node_count']
+            'image_bytes', 'font_bytes', 'xhr_fetch_bytes', 'media_bytes', 'other_bytes', 'dom_node_count',
+            'third_party_request_count']
 MODEL_INPUTS = ['total_network_bytes']
 PROFILES = ['Fast_4G', 'No_Throttle', 'Slow_3G']
 COLUMNS = MODEL_INPUTS + [f'network_profile_{p}' for p in PROFILES]
-ET_FEATURES = ['total_network_bytes', 'script_bytes', 'request_count', 'image_bytes']
+ET_FEATURES = ['total_network_bytes', 'script_bytes', 'request_count', 'image_bytes', 'third_party_request_count']
 FULL_COLUMNS = ET_FEATURES + [f'network_profile_{p}' for p in PROFILES]
 GRID = {'max_depth': [3, 4, 5, 6], 'min_samples_leaf': [5, 10, 20]}
 # Extra Trees beat the single tree in 13/15 paired CV folds. min_samples_leaf=2 was picked from {2, 4, 8} on an earlier CV
@@ -194,7 +198,7 @@ def main():
                   'runs': metrics['runs'], 'urls': metrics['urls'], 'inputs': ET_FEATURES + ['network profile'],
                   'eval': 'repeated grouped CV (3x5), same folds as the single tree',
                   'comparison': [{'model': 'Single decision tree (rule view)', 'mae_ms': mae, 'r2': r2},
-                                 {'model': 'Extra Trees, 4 features (predictor)', 'mae_ms': e_mae, 'r2': e_r2}],
+                                 {'model': 'Extra Trees, 5 features (predictor)', 'mae_ms': e_mae, 'r2': e_r2}],
                   'importance': permutation_importance(Xf, y, g, extra_trees),
                   'interval': {'level': 0.8, 'table': table, 'coverage_crossfit': coverage,
                                'note': 'band per network x predicted speed (<3 s, 3-8 s, >=8 s) for Slow 3G and Fast 4G; '
@@ -209,8 +213,11 @@ def main():
     prof = d.groupby('url')[FEATURES].median().round().astype(int)
     old = pd.read_csv('new_preprocessed.csv')
     old = old[(old.navigation_status == 'success') & (old.request_count > 1) & (old.total_network_bytes > 0)]
-    oprof = old.groupby('url')[FEATURES].median().round().astype(int)
-    out = {'_global': d[FEATURES].median().round().astype(int).to_dict(),
+    glob = d[FEATURES].median().round().astype(int)
+    # the first dataset predates some columns (third-party count): fill them with the global median
+    oprof = old.reindex(columns=['url'] + FEATURES).groupby('url')[FEATURES].median()
+    oprof = oprof.fillna(glob.to_dict()).round().astype(int)
+    out = {'_global': glob.to_dict(),
            **{u.rstrip('/').lower(): r.to_dict() for u, r in oprof.iterrows()},
            **{u.rstrip('/').lower(): r.to_dict() for u, r in prof.iterrows()}}
     json.dump(out, open('model/url_profiles.json', 'w'))

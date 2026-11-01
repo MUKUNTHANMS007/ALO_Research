@@ -69,9 +69,13 @@ Paired against the baseline for the same URL and network (cold cache, 1x CPU):
 
 Blocking images removes them entirely, so these are upper bounds on what image optimisation could save. **They are also inflated by drift:** the `no_images` run of a URL was taken a median of 71 h after its baseline, and pages with zero image bytes still came out faster (Fast 4G 39%, No_Throttle 8%, Slow 3G 2%). Back-to-back re-measurement (2026-10-17, `collect.py --paired`, 253 pairs less than 1 h apart, alternating order) removed the drift: median "saving" fell to 3% (No_Throttle), 10% (Fast 4G) and 3% (Slow 3G). It also exposed an order effect: on the fast networks the run that goes second is 14-19% faster whatever the variant (warm DNS/CDN/server caches); Slow 3G has none. With that modelled (`saving = a + slope x image share + c x order`), the image slope is **0.94 on Slow 3G (90% CI 0.88-0.97, significant)** but **0.02 on Fast 4G (-0.14 to 0.56) and 0.06 on No_Throttle (-0.15 to 0.66), not distinguishable from zero**. Caveat for Slow 3G: 40% of baseline runs but only 26% of `no_images` runs timed out, and the sites lost are much heavier (median 5.7 MB vs 1.2 MB), so that slope describes pages that load within 90 s.
 
+### Held-out websites (2026-11)
+
+50 websites not used for training were collected (baseline, cold, 1x CPU) and scored with `evaluate_heldout.py`. The first collection (2026-10-21, 119 runs, 45 sites) scored R² 0.275 and mean error 8.9 s, but that day was unusually slow (median load 10.8 s against 4.9 s in training, with smaller pages; a ~45 min outage occurred). Thirty training sites re-measured on 2026-10-30/31 loaded as fast as in training (median ratio about 1.0), so the setup had not changed. Re-measuring the held-out sites on No_Throttle and Fast 4G on 2026-11-01 (median No_Throttle load 11.0 s → 3.1 s) gave **R² 0.543 (95% CI 0.22-0.71), mean error 6.0 s, median error 1.4 s, 80% range coverage 80.2% (CI 71-88)** on 46 sites: Fast 4G 0.755 / 4.6 s, No_Throttle 0.386 / 7.3 s. The tree scored 0.363 and a per-network median guess -0.06. Loads of 8 s or more are under-predicted (bias x0.40, 57% coverage); the largest misses are pages that stall for reasons outside the inputs. Slow 3G was not re-measured. Weighting Slow 3G rows 2x, 3x or 5x changed nothing (R² within 0.003), so the model was not retrained.
+
 ## 7. Limits
 
-1. One machine, simulated networks, one repeat per combination.
+1. One machine, simulated networks, one repeat per combination. Load time also depends on the day's connection (the same sites took 3.5x longer on No_Throttle on one day); the held-out set is small (46 sites).
 2. Survivorship: failed loads are dropped, mostly on Slow 3G.
 3. Unseen URLs use a median page profile in the API.
 4. Per-method savings in the dashboard are not model output. Images use the measured slopes above (solid on Slow 3G only); the other three methods are still unvalidated byte-throughput estimates.
