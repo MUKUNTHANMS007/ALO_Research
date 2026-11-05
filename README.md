@@ -55,6 +55,7 @@ API endpoints (`api/main.py`):
 | `GET /api/live?after=<id>` | runs reported by the extension (the dashboard polls this) |
 | `GET /api/methods`, `GET /api/model` | info pages |
 
+
 ## 4. Browser extension
 
 1. Start the API (section 3).
