@@ -27,6 +27,15 @@ def load(path):
     d = d[(d.variant == 'baseline') & (d.cpu_profile == 'cpu_1x') & (d.cache_state == 'cold') & (d.navigation_status == 'success')]
     d = d[(d.request_count > 1) & (d.total_network_bytes > 0) & (d.page_load_time_ms > 100)].reset_index(drop=True)
     d['site'] = d.url.str.replace(r'^https?://(www\.)?', '', regex=True).str.rstrip('/').str.lower()
+    req = np.maximum(1, d.get('request_count', 1))
+    tot = np.maximum(1, d.get('total_network_bytes', 1))
+    tp = d.get('third_party_request_count', 0)
+    sc = d.get('script_bytes', 0)
+    im = d.get('image_bytes', 0)
+    d['tracker_ratio'] = tp / req
+    d['script_share'] = sc / tot
+    d['image_share'] = im / tot
+    d['log_bytes_per_req'] = np.log1p(tot / req)
     return d
 
 

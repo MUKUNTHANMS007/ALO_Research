@@ -1,0 +1,2 @@
+url,network,condition,order,status,load_ms,bytes,requests,error
+https://www.ikea.com,Slow_3G,with,1,success,19087.3,875702,50,

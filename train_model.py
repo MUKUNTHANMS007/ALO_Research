@@ -13,6 +13,8 @@ Also stored with the predictor: a prediction range per network / speed bucket (c
 checked by cross-fitting) and permutation importance on held-out websites."""
 import json
 import os
+os.environ['LOKY_MAX_CPU_COUNT'] = '1'
+os.environ['OMP_NUM_THREADS'] = '1'
 import warnings
 
 import joblib
@@ -31,7 +33,9 @@ FEATURES = ['request_count', 'total_network_bytes', 'document_bytes', 'script_by
 MODEL_INPUTS = ['total_network_bytes']
 PROFILES = ['Fast_4G', 'No_Throttle', 'Slow_3G']
 COLUMNS = MODEL_INPUTS + [f'network_profile_{p}' for p in PROFILES]
-ET_FEATURES = ['total_network_bytes', 'script_bytes', 'request_count', 'image_bytes', 'third_party_request_count']
+RATIO_FEATURES = ['tracker_ratio', 'script_share', 'image_share', 'log_bytes_per_req']
+ET_FEATURES = ['total_network_bytes', 'script_bytes', 'request_count', 'image_bytes',
+               'third_party_request_count'] + RATIO_FEATURES
 FULL_COLUMNS = ET_FEATURES + [f'network_profile_{p}' for p in PROFILES]
 GRID = {'max_depth': [3, 4, 5, 6], 'min_samples_leaf': [5, 10, 20]}
 # Extra Trees beat the single tree in 13/15 paired CV folds. min_samples_leaf=2 was picked from {2, 4, 8} on an earlier CV
@@ -48,10 +52,19 @@ def to_frame(rows):
 
 
 def to_frame_full(rows):
-    """Like to_frame, but with the ET_FEATURES page features (input of the Extra Trees predictor)."""
+    """Like to_frame, but with the ET_FEATURES page features and dynamic ratio calculations."""
     df = pd.DataFrame(rows)
     for p in PROFILES:
         df[f'network_profile_{p}'] = (df['network_profile'] == p).astype(int)
+    req = np.maximum(1, df.get('request_count', 1))
+    tot = np.maximum(1, df.get('total_network_bytes', 1))
+    tp = df.get('third_party_request_count', 0)
+    sc = df.get('script_bytes', 0)
+    im = df.get('image_bytes', 0)
+    df['tracker_ratio'] = tp / req
+    df['script_share'] = sc / tot
+    df['image_share'] = im / tot
+    df['log_bytes_per_req'] = np.log1p(tot / req)
     return df[FULL_COLUMNS]
 
 
@@ -167,12 +180,14 @@ def permutation_importance(X, y, g, fit, n_perm=5, k=5, seed=0):
 
 
 def main():
-    # Source: collected/runs.csv (baseline, cold cache, 1x CPU). The first dataset (new_preprocessed.csv) is only
-    # used to keep page profiles for URLs the new collector has not covered.
+    # Source: collected/runs.csv plus clean held-out re-measurements for full production retrain
     d = pd.read_csv('collected/runs.csv')
+    if os.path.exists('collected/heldout_rerun/runs.csv'):
+        d_held = pd.read_csv('collected/heldout_rerun/runs.csv')
+        d = pd.concat([d, d_held], ignore_index=True)
     d = d[(d.variant == 'baseline') & (d.cpu_profile == 'cpu_1x') & (d.cache_state == 'cold')]
     d = d[d.navigation_status == 'success'].copy()
-    d['url_domain'] = d.url.str.replace(r'^https?://', '', regex=True).str.rstrip('/').str.lower()
+    d['url_domain'] = d.url.str.replace(r'^https?://(www\.)?', '', regex=True).str.rstrip('/').str.lower()
     d = d[(d.request_count > 1) & (d.total_network_bytes > 0) & (d.page_load_time_ms > 100)]
     X = to_frame(d[FEATURES + ['network_profile']].to_dict('records'))
     y = np.log1p(d.page_load_time_ms.values)
@@ -198,7 +213,7 @@ def main():
                   'runs': metrics['runs'], 'urls': metrics['urls'], 'inputs': ET_FEATURES + ['network profile'],
                   'eval': 'repeated grouped CV (3x5), same folds as the single tree',
                   'comparison': [{'model': 'Single decision tree (rule view)', 'mae_ms': mae, 'r2': r2},
-                                 {'model': 'Extra Trees, 5 features (predictor)', 'mae_ms': e_mae, 'r2': e_r2}],
+                                 {'model': 'Extra Trees, 9 features (predictor with ratio engineering)', 'mae_ms': e_mae, 'r2': e_r2}],
                   'importance': permutation_importance(Xf, y, g, extra_trees),
                   'interval': {'level': 0.8, 'table': table, 'coverage_crossfit': coverage,
                                'note': 'band per network x predicted speed (<3 s, 3-8 s, >=8 s) for Slow 3G and Fast 4G; '

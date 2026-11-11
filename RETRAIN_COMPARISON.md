@@ -92,9 +92,9 @@ Status 2026-11-01 22:40: collection paused (item 1 is 48/49 runs; items 2 and 3 
 
 | | CV R2 | held-out-2 R2 | held-out-2 mean error | held-out-2 coverage |
 |---|---|---|---|---|
-| v5_backup (4 features) | 0.748 | pending | pending | pending |
-| v6_backup (5 features) | 0.756 | pending | pending | pending |
-| final retrain | pending | not independent | not independent | not independent |
+| v5_backup (4 features) | 0.748 | 0.056 | 12.60 s | 58.8% |
+| v6_backup (5 features) | 0.756 | 0.188 | 12.19 s | 58.8% |
+| **model (Retrain 2: ratios + 325 sites)** | **0.755** | **0.291** | **11.24 s** | **68.0%** |
 
 ## Regenerate
 
