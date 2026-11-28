@@ -4,11 +4,18 @@ Adaptive Latency Optimization: predicting page load time from page size and netw
 Generated 2026-10-08 from `collected/runs.csv` by `train_new.py` (evaluation) and `train_model.py` (export).
 The earlier 71-site report is kept in `reports/ALO_Training_Report_v1_71sites.md`. Its figures in `reports/results.json` and `reports/fig_*.png` still describe that old dataset.
 
+> **Current state (2026-11-28). The sections below are the 2026-10 report plus dated updates; where they disagree, this box wins.**
+> - **Predictor:** v7 Extra Trees, 9 page inputs (total, script and image bytes, request count, third-party request count, and 4 ratios of these) + network profile, trained on 1,090 runs / 325 sites (`collected/runs.csv` plus the re-measured held-out-1 runs). CV R² 0.755, mean error 4.35 s, median 1.7 s, 80% range coverage 78%.
+> - **Unseen websites:** R² about 0.55-0.6 on a normal-connection day, about 0.2-0.3 on a slow day (held-out-2, 2026-11-04: v7 R² 0.291, mean error 11.2 s). Cross-validation is optimistic; the model cannot see the day's connection.
+> - **Leakage warning:** held-out-1 is in v7's training data, so v7's held-out-1 scores (R² 0.94) are not valid.
+> - **Extension benefit:** none measurable. Paired A/B, 2026-11-28, 47 pairs: load time with/without 0.983 on Slow 3G (95% CI 0.913-1.035), 1.083 on Fast 4G (0.970-1.231).
+> - Full numbers: `RETRAIN_COMPARISON.md`. Project state and open items: `HANDOFF.md` section 10.
+
 ## 1. Summary
 
 - **Task:** predict `page_load_time_ms` for a website under a network condition.
 - **Data:** 967 usable runs from **279 websites** (baseline, cold cache, 1x CPU; 715 repeat-1 + 252 repeat-2 runs), up from 548 runs / 71 sites. **Update 2026-10-17:** the models and the numbers in this bullet and in the paragraph below were refreshed on this larger set (Extra Trees R² 0.745, mean error 4.4 s, median 1.6 s; single tree 0.698 / 5.0 s; Extra Trees won 13 of 15 paired folds, p = 0.0003). Tables further down that were not repeated still describe the 715-run data from 2026-10-08.
-- **Exported model:** decision tree on total page bytes + network profile. On websites it never saw: **R² 0.72 ± 0.05, mean error 5.2 s (median 1.95 s)**, against 12.1 s for guessing the median.
+- **Exported model (as of 2026-10-08; now the rule view only, the predictor is Extra Trees, see the box above):** decision tree on total page bytes + network profile. On websites it never saw: **R² 0.72 ± 0.05, mean error 5.2 s (median 1.95 s)**, against 12.1 s for guessing the median.
 - **Best accuracy:** Extra Trees with 11 composition features reaches R² 0.76 (4.7 s). Adding TTFB gives R² 0.80 (4.5 s), but TTFB is measured during the load, so it cannot be an input to a predict-before-loading system.
 - **The old model does not transfer:** trained on the first dataset, it scores R² 0.48 / 7.6 s on the new data. The new pages are much faster and more varied (257 runs under 3 s; the old data had none). The exported model is therefore retrained on the new data. The old one is backed up in `model/v1_old/`.
 - **Weak spots:** Fast 4G (mean error 7.3 s) and unthrottled loads (R² 0.44).
@@ -54,7 +61,7 @@ Unthrottled R² improved from -0.37 (old data) to 0.44, probably thanks to the w
 
 ## 5. Exported model
 
-`model/alo_et.joblib` is the predictor (Extra Trees, 300 trees, 4 page features - total bytes, script bytes, request count, image bytes - + network; 2026-10-21: the other 7 of the 11 composition features were dropped because they changed nothing on unseen websites, paired dR2 +0.003, p = 0.93, while removing script or image bytes did hurt). `model/alo_tree.joblib` is the single tree used for the rule view. Tree details: depth 5, 26 leaves, minimum leaf 10. Splitting power: total bytes 59%, Slow 3G 34%, No_Throttle 5%, Fast 4G 3%. `model/url_profiles.json` holds page profiles for 277 URLs (old-dataset profiles are kept for URLs the new collector did not cover). Restart the API (`python -m uvicorn api.main:app --port 8000`) to load it.
+`model/alo_et.joblib` is the predictor (Extra Trees, 300 trees; since 2026-11-11 the v7 model with 9 page inputs, see the box at the top; before that 5 inputs from 2026-11-01, and 4 page features - total bytes, script bytes, request count, image bytes - + network from 2026-10-21: the other 7 of the 11 composition features were dropped because they changed nothing on unseen websites, paired dR2 +0.003, p = 0.93, while removing script or image bytes did hurt). `model/alo_tree.joblib` is the single tree used for the rule view. Tree details: depth 5, 26 leaves, minimum leaf 10. Splitting power: total bytes 59%, Slow 3G 34%, No_Throttle 5%, Fast 4G 3%. `model/url_profiles.json` holds page profiles for 277 URLs (old-dataset profiles are kept for URLs the new collector did not cover). Restart the API (`python -m uvicorn api.main:app --port 8000`) to load it.
 
 ## 6. Method-removal experiment (no_images)
 

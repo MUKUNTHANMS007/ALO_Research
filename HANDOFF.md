@@ -2,7 +2,7 @@
 
 Self-contained summary for someone (or an LLM session) with no prior context. `README.md` has the full operating
 notes and `ALO_Training_Report.md` the detailed results; read this file first, then those.
-Written 2026-10-15, updated 2026-11-01 (held-out test, 5-feature retrain, extension A/B; see sections 4 and 9; before/after numbers in `RETRAIN_COMPARISON.md`), earlier 2026-10-21 (4-feature predictor, prediction ranges, permutation importance; earlier update 2026-10-17: back-to-back collection finished, models retrained).
+Written 2026-10-15, updated 2026-11-28 (v7 model, held-out-2 result, leakage note, extension A/B started; **read section 10 first for the current state**), 2026-11-01 (held-out test, 5-feature retrain, extension A/B; see sections 4 and 9; before/after numbers in `RETRAIN_COMPARISON.md`), earlier 2026-10-21 (4-feature predictor, prediction ranges, permutation importance; earlier update 2026-10-17: back-to-back collection finished, models retrained).
 
 ## 1. What the project is for
 
@@ -23,7 +23,7 @@ It is a working prototype by one person on one Windows machine (Python 3.12, git
 | API + dashboard | `api/main.py` (FastAPI: `python -m uvicorn api.main:app --port 8000`), `ui/` (static dashboard served at `/`) |
 | Browser extension | `extension/` (Chrome MV3: `content.js`, `background.js`, `defer_main.js`, `popup.*`) |
 | OS agent | `agent/telemetry.py`, `agent/tray.py`, `agent/alo_agent.pyw`, `demo.py` |
-| Models | `model/alo_et.joblib` (Extra Trees **predictor** on 5 page features + network since 2026-11-01, 4 before; also holds the prediction-range table and permutation importance), `model/alo_tree.joblib` (single tree, rule view only), `model/url_profiles.json` (page composition for 279 URLs), `model/savings_calibration.json`; backups in `model/v1_old/` ... `model/v4_backup/` (older), `model/v5_backup/` (4-feature predictor, the "before"), `model/v6_backup/` (5-feature predictor, "after retrain 1") |
+| Models | `model/alo_et.joblib` (Extra Trees **predictor**, v7 since 2026-11-11: 9 page inputs + network, trained on 1,090 runs / 325 sites; 5 inputs from 2026-11-01, 4 before; also holds the prediction-range table and permutation importance). **`model/v7_backup/` is a copy of v6, not v7**; v7 exists only in `model/`, `model/alo_tree.joblib` (single tree, rule view only), `model/url_profiles.json` (page composition for 279 URLs), `model/savings_calibration.json`; backups in `model/v1_old/` ... `model/v4_backup/` (older), `model/v5_backup/` (4-feature predictor, the "before"), `model/v6_backup/` (5-feature predictor, "after retrain 1") |
 
 Data: `collected/runs.csv` (current; collector output), `collected/failed.csv`, `new_preprocessed.csv` (older 71-89 URL
 dataset, now only used to fill in page profiles).
@@ -33,7 +33,8 @@ dataset, now only used to fill in page profiles).
 1. **Collect.** For each URL x network the collector loads the page and records load time, bytes per type (document,
    script, stylesheet, image, font, xhr_fetch, media, other), request count (the model uses only total, script and image bytes plus request count).
 2. **Train.** Target = `log1p(page_load_time_ms)` (load times span 0.3-90 s). Inputs = 5 page features (total bytes, script bytes, request count, image bytes, third-party request count; the last added 2026-11-01) +
-   one-hot network profile. Evaluation = cross-validation **grouped by website** (5 folds x 3 repeats); a random split
+   4 ratios of them (third-party share of requests, script and image share of bytes, log bytes per request; added in v7, 2026-11-11) +
+   one-hot network profile. Since v7 the training data is `collected/runs.csv` plus `collected/heldout_rerun/runs.csv`. Evaluation = cross-validation **grouped by website** (5 folds x 3 repeats); a random split
    leaks because each site appears several times. Never use outcome columns (TTFB, request durations, task times) as
    inputs: that is leakage.
 3. **Predict.** The API looks up the URL's stored page profile (exact, then hostname, else the global median page), or uses
@@ -53,7 +54,10 @@ dataset, now only used to fill in page profiles).
 | Guess the median | n/a | ~12 s | n/a |
 | Single tree, bytes + network (rule view only) | 0.698 | 5.0 s | 1.9 s |
 | Extra Trees, 4 features (until 2026-10-31) | 0.748 | 4.5 s | 1.6 s |
-| **Extra Trees, 5 features (current predictor)** | **0.756** | **4.4 s** | **1.6 s** |
+| Extra Trees, 5 features (2026-11-01 to 11-10) | 0.756 | 4.4 s | 1.6 s |
+| **Extra Trees, 9 inputs, v7 (current; 1,090 runs / 325 sites)** | **0.755** | **4.35 s** | **1.7 s** |
+
+Section 10 has v7's only valid unseen-site score (held-out-2, R2 0.291 on a slow day). The rest of this section is from before v7.
 
 - Extra Trees beat the tree in 15/15 paired folds (mean R2 gain +0.050, Wilcoxon p = 0.0001). The 7 other composition features (documents, stylesheets, fonts, XHR, media, other bytes, DOM nodes) were dropped: no change on unseen sites (dR2 +0.003, p = 0.93); script and image bytes are needed. Its `min_samples_leaf=2` was picked
   from {2, 4, 8} on an earlier CV of the same data, so the score is slightly optimistic.
@@ -184,7 +188,7 @@ New or changed files: `evaluate_heldout.py`, `compare_models.py`, `ab_extension.
 - *Does the extension make pages faster?* Not shown yet (step 6 is the test).
 - *Why not just weight Slow 3G?* It was tried; no effect, and it was not where the errors were.
 
-**Paused 2026-11-01 22:40 (laptop closed).** The chain in `run_followups.sh` was stopped by hand. State: Slow 3G re-measurement of the first
+**Paused 2026-11-01 22:40 (laptop closed). Superseded: see section 10 for what happened next.** The chain in `run_followups.sh` was stopped by hand. State: Slow 3G re-measurement of the first
 held-out set is 48 of 49 runs done (33 loaded, 15 timed out at 90 s; only vox.com missing) in `collected/heldout_rerun/`; the 60-site
 held-out-2 set (`heldout2_urls.txt`) has not started; `ab_extension.py` has not been run. The model in `model/` is the 5-feature
 one (same as `model/v6_backup/`). **To resume:** keep the laptop awake and online (Windows: never sleep while plugged in), then run
@@ -192,3 +196,47 @@ one (same as `model/v6_backup/`). **To resume:** keep the laptop awake and onlin
 `python ab_extension.py`, then `python compare_models.py model/v5_backup model/v6_backup model` and
 `python ab_extension.py --summarize`, and fill the pending table in `RETRAIN_COMPARISON.md` section 6. Runs from a day with a slow
 connection should be discarded: compare the median load time with training (4.9 s) first.
+
+## 10. Current state (2026-11-28): read this first
+
+**What happened after 2026-11-01**
+
+1. **Slow 3G for held-out-1 finished** (2026-11-01, 33 rows in `collected/heldout_rerun/`). Scores on the full re-measured set
+   (123 runs, 46 sites, all three networks): v5 R2 0.692, v6 0.724, range coverage 79.7% for both.
+2. **Held-out-2 collected 2026-11-04** (`collected/heldout2/`, 60 new sites): 97 usable runs from 48 sites, No_Throttle and Fast 4G
+   only (Slow 3G stopped after 3 successes and 7 failures). **It was a slow-connection day:** median load 11.4 s unthrottled vs
+   2.6 s in training (Fast 4G 12.4 s vs 4.5 s). No same-day control run exists.
+3. **Retrain 2 = v7 (2026-11-11, commit `de06083`).** Added 4 ratio inputs and moved the re-measured held-out-1 runs into the training
+   data (1,090 runs, 325 sites). CV R2 0.755 (v6: 0.756), mean error 4.35 s, range coverage 78.0%. The API was checked on 2026-11-28:
+   it loads v7 and predicts normally (the ratios are computed in `to_frame_full`, shared by training and the API).
+4. **Held-out-2 scores** (the only set no model was trained on): v5 R2 0.056, v6 0.188, **v7 0.291** (mean error 11.2 s, coverage 68%).
+   By network, v7: Fast 4G 0.607, No_Throttle -0.038.
+5. **Extension A/B, 2026-11-28** (`ab_extension.py --out collected/ab_extension_2026-11-28.csv`): 24 training sites, Slow 3G and
+   Fast 4G, with/without the extension back to back, alternating order. The day passed a connection check first (8 training sites
+   loaded at a median 1.01x their training time). The old `collected/ab_extension.csv` (one load, earlier day) is not used.
+   **Result: no measurable speed-up.** Load time with/without (geometric mean, 95% CI over sites): Slow 3G 0.983 (0.913-1.035),
+   Fast 4G 1.083 (0.970-1.231), 47 pairs, 1 failed load. Bytes fell only 3%: the extension removes very little (preload scanner, sites
+   that already lazy-load). Details in `RETRAIN_COMPARISON.md` section 6.
+
+**How to read the numbers (important for any write-up)**
+
+- **v7's held-out-1 scores are leaked.** v7 trained on those 46 sites, so `compare_models.py`'s R2 0.943 (re-measured set) and 0.420
+  (2026-10-21 set) for `model` must not be reported. Only held-out-2 is a valid unseen test of v7.
+- **Accuracy on unseen sites depends on the day.** Normal day: R2 about 0.55-0.6 (v5/v6 on held-out-1 re-measured). Slow day: about
+  0.2-0.3 (held-out-2; 2026-10-21 was similar). Cross-validation (0.755) is optimistic. The inputs describe the page, not the
+  connection, so a slow day cannot be predicted. Two of three held-out collection days were slow.
+- **v7 is not clearly better than v6:** same CV; the held-out-2 gain is within the noise of 48 sites on one slow day, and the
+  held-out-2 data was committed together with the ratio features, so it may have been seen when they were chosen.
+
+**Open items now (in order)**
+
+1. Decide what to do with the extension result (no speed-up). Options: report it as a negative result; or make the extension act
+   earlier (e.g. rewrite or block requests with `declarativeNetRequest` instead of editing the DOM after the preload scanner has run)
+   and re-test with the same A/B script.
+2. A clean final test: fresh unseen sites, collected on a day that passes the connection check, used for no decision; score v6 and v7.
+3. Copy `model/` to a correctly named folder (e.g. `model/v7/`) before any further retrain.
+4. Measure the other optimization methods (scripts, fonts, media) with `collect.py --paired`; they are still unvalidated estimates.
+5. Earlier open items in section 7 still apply.
+
+**Connection check** (do this before any collection): load ~8 training sites unthrottled, compare with their median training
+load time; continue only if the median ratio is near 1.0.
