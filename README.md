@@ -4,9 +4,11 @@ Predicts how long a web page takes to load from its size and the network it is l
 methods (lazy loading, script deferral, ...) would save, and applies some of them live in Chrome through an extension.
 A dashboard shows predictions next to the load times measured in the browser.
 
-> Status (2026-11-28): working prototype. Current predictor = **v7** (Extra Trees, 9 page inputs + network) trained on 1,090 runs / 325 websites. Accuracy on unseen websites is well below cross-validation and depends on the day's connection (section 7). A paired A/B test (2026-11-28) found **no measurable speed-up from the extension** (section 9 item 5). Hand-over notes are in section 9; a self-contained summary for newcomers is in `HANDOFF.md`; all model scores are in `RETRAIN_COMPARISON.md`.
+> Status (2026-12-01): working prototype. Current predictor = **v7** (Extra Trees, 9 page inputs + network) trained on 1,090 runs / 325 websites. Accuracy on unseen websites is well below cross-validation and depends on the day's connection (section 7). A paired A/B test (2026-11-28) found **no measurable speed-up from the extension** (section 9 item 5). Scaling predictions by a **day speed factor** measured on 5 reference sites fixes most of the error on slow days, with no retraining; a frozen rule for it awaits a test on a new day (below). Hand-over notes are in section 9; a self-contained summary for newcomers is in `HANDOFF.md`; all model scores are in `RETRAIN_COMPARISON.md`.
 
-## Latest results (2026-11-28)
+## Latest results (2026-11-28 to 2026-12-01)
+
+Full log with all numbers: `HANDOFF.md` section 11.
 
 **Does the extension make pages faster? No measurable effect.** Paired A/B test (`ab_extension.py`): 24 websites, each loaded with
 and without the extension back to back, alternating which goes first, cold cache, on a day whose connection matched training.
@@ -31,8 +33,30 @@ Measured on the `load` event, not LCP.
 | Held-out sites, normal-connection day (v6, 46 sites) | 0.72 | all three networks; 0.59 on the two fast networks only |
 | Held-out sites, slow-connection day (v7, 48 sites) | 0.29 | the only set v7 has not trained on |
 
-Load time depends on the day's connection, which the model cannot see. Before any collection, load a few training sites
-unthrottled and check that they take about as long as in training.
+Load time depends on the day's connection, which the model cannot see. Before any collection run `python check_connection.py`
+(it loads a few training sites and refuses when the day is slow, memory is low or the laptop is on battery).
+
+**Where does the error come from? Mostly the day, not the page.** Every training site was loaded 2-3 times on Fast 4G
+(`collected/fast4g_repeats/`, 770 loads, 2026-11-29 and 2026-12-01; `fast4g_median.py`). Two loads of the same page on the **same
+day** agree closely (R2 0.88; only 8% differ by more than 2x), while loads on **different days** agree much less (R2 0.55; 35% differ by
+more than 2x). Predicting a site's typical (median) load instead of one load helps only a little (+0.03 R2), and training on medians adds
+nothing, so the model was not retrained. A physics input (bytes / bandwidth) and a separate model per network did not help Fast 4G either.
+
+**Day speed factor: correcting for the day without retraining** (`evaluate_day_factor.py`). Load 5 reference websites on the same
+network, measure f = median(actual / predicted), and scale the day's predictions by f. Tested with the frozen v6 model on the three
+recorded held-out days; the reference sites are never scored; 200 random draws:
+
+| Day | Network | R2 without -> with correction | Predictions within 2x |
+|---|---|---|---|
+| 2026-10-21 (slow) | No_Throttle | -0.41 -> **0.47** | 16% -> 60% |
+| 2026-11-04 (slow) | No_Throttle | -0.25 -> **0.62** | 24% -> 65% |
+| 2026-10-21 / 11-04 (slow) | Fast 4G | 0.53 / 0.59 -> **0.59 / 0.68** | 62% / 69% -> 64% / 73% |
+| 2026-11-01 (normal) | Fast 4G | 0.77 -> 0.70 | 78% -> 72% |
+
+It fixes slow days but costs a little on normal days (a factor from 5 sites is noisy). The reference loads must be on the same network
+as the prediction (one unthrottled factor applied to all networks made Slow 3G much worse). **Frozen rule (2026-12-01):** apply f only
+if f < 0.67 or f > 1.5. It was designed on these three days, so it still needs a test on a new day with new sites; steps in
+`HANDOFF.md` section 11.6. Not yet in the API.
 
 ## 1. What is in this repo
 
@@ -46,8 +70,8 @@ unthrottled and check that they take about as long as in training.
 | Browser extension | `extension/` | Chrome MV3 extension: applies optimizations to pages you open and reports measured load time to the API. |
 | Reports | `ALO_Training_Report.md` (current), `reports/ALO_Training_Report_v1_71sites.md` (old) | Results and limits. Read `ALO_Training_Report.md` first. |
 | Saved models | `model/alo_et.joblib` (**predictor** used by the API: v7 Extra Trees, 9 page inputs + network, with the calibrated prediction range), `model/alo_tree.joblib` (single tree, used only for the readable rules / decision path), `model/url_profiles.json`, `model/savings_calibration.json`, `model/alo_extratrees.joblib` (old, not wired in), `model/v1_old/` ... `model/v6_backup/` (previous exports; `v5` = 4 inputs, `v6` = 5 inputs). **`model/v7_backup/` is a copy of v6** taken before the v7 retrain, not v7 itself. | |
-| Evaluation | `evaluate_heldout.py`, `compare_models.py`, `ab_extension.py`, `RETRAIN_COMPARISON.md` | Score models on held-out websites; extension with/without A/B test; record of every model version and its scores. |
-| Helpers | `start_alo.bat`, `run_tomorrow.bat` | Start the API; run the long data collection + retrain. |
+| Evaluation | `evaluate_heldout.py`, `compare_models.py`, `ab_extension.py`, `fast4g_median.py`, `evaluate_day_factor.py`, `RETRAIN_COMPARISON.md` | Score models on held-out websites; extension with/without A/B test; same-day repeat analysis; day speed factor test (holds the frozen rule); record of every model version and its scores. |
+| Helpers | `start_alo.bat`, `run_tomorrow.bat`, `check_connection.py`, `run_fast4g_repeats.bat` | Start the API; run the long data collection + retrain; pre-collection check (connection, memory, power); Fast 4G repeat collection + analysis. |
 
 ## 2. Setup
 
@@ -147,6 +171,8 @@ agent uses connection counts and connect time instead. Only Windows has been tri
 | `collected/runs.csv` | ~2,350 | **Main training data.** Output of `collect.py`. Training uses only `variant=baseline`, `cpu_1x`, `cold` cache, success, >1 request, >100 ms: 967 runs (715 repeat 1 + 252 repeat 2), 279 sites. Other rows are the `no_images` variant (~1,100, of which ~250 are back-to-back pairs) and small samples of other variants/CPU/cache. |
 | `collected/heldout_rerun/runs.csv` | 126 | 46 held-out sites re-measured 2026-11-01 (normal day). **Since v7 also training data** (`train_model.py` appends it): 967 + 123 = 1,090 runs, 325 sites. |
 | `collected/heldout/`, `collected/heldout2/`, `collected/control/` | | Held-out set 1 (2026-10-21, slow day), held-out set 2 (60 new sites, 2026-11-04, slow day; the only set no model has trained on), control re-measurement of 30 training sites. |
+| `collected/fast4g_repeats/` | 770 + 51 failed | Training sites loaded 2-3 times on Fast 4G (191 loads 2026-11-29, 579 on 2026-12-01). Stopped at 821 of 975 on purpose (enough for the analysis; more tuning on these sites would overfit). Not used for training. `collected/fast4g_repeats_partial_2026-11-28/` is a first attempt that froze (low memory); kept for the record, not used. |
+| `collected/ab_extension_2026-11-28.csv` | 96 | Extension A/B test. (`collected/ab_extension.csv` is one load from an earlier day, not used.) |
 | `collected/failed.csv` | ~400 | Failed runs (timeouts, resets); not used for training. |
 | `new_preprocessed.csv` | 801 | First dataset (89 URLs x 3 networks x 3 repeats, collected 2026-09-26). Now only used for page profiles of URLs the new collector missed. |
 | `page_runs.csv`, `page_runs_clean.csv`, `network_requests.csv` | | Raw inputs of the first dataset. `network_requests.csv` (46 MB) is git-ignored; ask the owner if you need it. The script that produced the first dataset is **not** in this repo. |
@@ -166,6 +192,8 @@ python collect.py --variants baseline --cpus cpu_1x --caches cold --repeats 2
 - Resumable: finished combinations are skipped. It waits (and logs) when the internet is down, and never records offline failures as data.
 - Slow. A full run of every combination is ~58,000 runs (days). Slow 3G pages take up to 90 s each and often time out.
 - Keep the laptop plugged in, awake and online. `run_tomorrow.bat` runs the 2nd and 3rd commands, then `train_new.py` and `train_model.py`.
+- **Run `python check_connection.py` first.** Two held-out days were 3-4x slower than training and one collection froze when memory ran
+  out (WSL took ~8.5 GB). Close heavy programs (Docker / WSL, games) while collecting; they slow page loads and distort the data.
 - All the machine's load affects timings: close other heavy apps while collecting, and say which machine collected what.
 
 ## 6. Training
@@ -259,12 +287,15 @@ that dropped out are much heavier (median 5.7 MB vs 1.2 MB). The Slow 3G slope t
 5. **Extension: mechanics verified, benefit unproven** (see below) and its optimizations are partial (section 4). **Paired A/B, 2026-11-28** (`ab_extension.py`: 24 sites, Slow 3G + Fast 4G, back to back, alternating order, normal-connection day; `collected/ab_extension_2026-11-28.csv`): **no measurable speed-up.** Load time with/without: Slow 3G 0.983 (95% CI 0.913-1.035), Fast 4G 1.083 (0.970-1.231), 47 pairs; bytes fell only 3%. Details in `RETRAIN_COMPARISON.md` section 6. The dashboard's Optimizations page toggles do not control the extension (popup toggles do).
 **Extension test (2026-10-21, Playwright Chromium with the unpacked extension loaded; not tested in the desktop Chrome of a user).** Mechanically it works: the content script and the page-world script inject on real pages (BBC, GitHub, The Guardian, Wikipedia, Hacker News), `loading="lazy"` is set on images and iframes (GitHub 24 of 24 images, The Guardian 104 of 118), the page-weight report reaches `/api/report`, and the runs appear in the dashboard's live list with a prediction and range. Four of the five real loads landed inside the 80% range; the fifth (GitHub: predicted 5.1 s, measured 24.8 s) happened while the connection was far worse than in training (latency to public hosts ~90 ms with jitter up to 185 ms versus a median of 27-31 ms on every training day; GitHub took 35-61 s unthrottled that day against 0.9-3.3 s in training), so that miss is the network, not the model. **Whether the extension speeds pages up is not shown:** a with/without A/B (5 pages x 3 reps, cache disabled, alternating order) was too noisy to conclude anything (6 of 30 loads timed out; the same page varied up to 10x within one condition; paired ratio extension/plain: median 1.25, geometric mean 1.01, n = 10). Reported page weight versus Chrome's true byte count: GitHub 99%, Wikipedia 94%, BBC 65%, The Guardian 27% disclosed (the rest are hidden cross-origin requests that the API prices at a typical size). One Wikipedia load reported almost no bytes (~0.01 MB) and a 0.9 s load, cause not found.
 
-6. **Data limits**: one machine, simulated networks, one repeat per combination, failed loads dropped (mostly on Slow 3G, so the slowest pages are under-represented). The unexplained Fast 4G error is the best modelling lead.
+6. **Data limits**: one machine, simulated networks, one repeat per combination, failed loads dropped (mostly on Slow 3G, so the slowest pages are under-represented). Fast 4G error is mostly a few heavy, stalling pages (10% of loads cause half the error) plus day-to-day connection changes (see Latest results).
    **Connection-day check:** two of three held-out collection days (2026-10-21, 2026-11-04) were 3-4x slower than training. Before
    trusting any new collection, load a few training sites unthrottled and compare with their training times (median ratio near 1.0).
 7. `predict` for wikipedia.org returned 1.25 s, far below the model's typical error scale; sanity-check profiles with very few bytes (the API warns for pages under 250 KB).
 8. **Clean final test still missing.** Held-out-1 is now training data and held-out-2 was a slow day. Collect fresh unseen sites on a
    normal day, use them for nothing else, and score v6 and v7 on them.
+9. **Test the frozen day-factor rule on a new day** (`HANDOFF.md` section 11.6): ~60 new sites on No_Throttle and Fast 4G, then
+   `python evaluate_day_factor.py --day "<date>=collected/heldout3/runs.csv"`. The same collection can serve as the clean final test (item 8).
+   If it holds, add the factor to the API (load 5 reference sites when the network changes, cache f).
 
 ## 10. Repo hygiene
 
