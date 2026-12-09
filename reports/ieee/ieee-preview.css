@@ -1,0 +1,14 @@
+@page { size: Letter; margin: 0.75in 0.625in 1in; }
+body { font-family: "Times New Roman", serif; font-size: 10pt; line-height: 1.1; }
+h1 { font-family: "Times New Roman", serif; font-size: 10pt; text-align: center; margin: 0.18in 0 0.08in; }
+h2 { font-family: "Times New Roman", serif; font-size: 10pt; margin: 0.12in 0 0.04in; }
+p { margin: 0 0 0.07in; text-align: justify; }
+table { border-collapse: collapse; width: 100%; margin: 0.08in 0; break-inside: avoid; }
+th, td { border: 0.5pt solid #000; padding: 3pt; font-size: 8pt; }
+body > p:first-of-type { text-align: center; font-size: 20pt; font-weight: bold; }
+body > p:nth-of-type(2), body > p:nth-of-type(3) { text-align: center; }
+body > p:nth-of-type(4), body > p:nth-of-type(5) { column-span: all; }
+@media print {
+  body { column-count: 2; column-gap: 0.25in; }
+  h1, h2, table { break-after: avoid; }
+}

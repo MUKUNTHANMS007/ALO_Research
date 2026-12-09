@@ -2,16 +2,17 @@
 Serves the dashboard at / and the JSON API under /api."""
 import json
 import csv
+import os
 import socket
 import statistics
 import threading
 import time
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlunsplit
 
 import joblib
 import psutil
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -29,6 +30,14 @@ PREDICTOR = et_bundle or bundle                             # metrics shown to t
 PROFILES = json.load(open(ROOT / 'model' / 'url_profiles.json'))
 
 app = FastAPI(title='ALO API')
+
+
+@app.middleware('http')
+async def do_not_cache_prefetch_ui(request: Request, call_next):
+    response = await call_next(request)
+    if request.url.path in {'/prefetch.html', '/prefetch.js', '/prefetch.css', '/api/prefetch/experiment-results'}:
+        response.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate'
+    return response
 
 
 # ---------- live network probe (background so /api/system never blocks) ----------
@@ -350,11 +359,134 @@ def model_info():
             'features': [c for c in pcols if not c.startswith('network_profile_')] + ['network profile']}
 
 
+# ---------- browser-side link-prefetch experiment ----------
+class PrefetchNavigationResultIn(BaseModel):
+    source_url: str
+    target_url: str
+    condition: str
+    click_to_load_ms: float
+    navigation_load_ms: float | None
+    transfer_size: int | None = None
+    delivery_type: str | None = None
+    prefetch_completed: bool = False
+
+
+_experiment_lock = threading.Lock()
+
+
+@app.get('/api/prefetch/status')
+def prefetch_status():
+    return {'enabled': True, 'allowed_hosts': [], 'queued': 0,
+            'message': 'Same-origin link prefetch is enabled on HTTP(S) sites'}
+
+
+@app.post('/api/prefetch/navigation-result')
+def prefetch_navigation_result(body: PrefetchNavigationResultIn):
+    if body.condition not in {'control', 'prefetch'}:
+        raise HTTPException(status_code=422, detail='condition must be control or prefetch')
+    if not (0 <= body.click_to_load_ms <= 120_000 and (body.navigation_load_ms is None or 0 <= body.navigation_load_ms <= 120_000)):
+        raise HTTPException(status_code=422, detail='Navigation timing is outside allowed bounds')
+    def browser_url(raw):
+        parsed = urlparse(raw)
+        host = (parsed.hostname or '').lower().rstrip('.')
+        scheme = parsed.scheme.lower()
+        if scheme not in {'http', 'https'} or not host or parsed.username or parsed.password:
+            raise ValueError('Only credential-free HTTP(S) page URLs are accepted')
+        try:
+            port = parsed.port
+        except ValueError as exc:
+            raise ValueError('URL has an invalid port') from exc
+        default_port = 80 if scheme == 'http' else 443
+        origin = (scheme, host, port or default_port)
+        authority_host = f'[{host}]' if ':' in host else host
+        authority = authority_host if port in {None, default_port} else f'{authority_host}:{port}'
+        canonical = urlunsplit((scheme, authority, parsed.path or '/', '', ''))
+        return canonical, origin, host
+    try:
+        source, source_origin, _ = browser_url(body.source_url)
+        target, target_origin, _ = browser_url(body.target_url)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if source_origin != target_origin:
+        raise HTTPException(status_code=422, detail='Only same-origin navigation trials are recorded')
+    event = {'source_url': source, 'target_url': target, 'condition': body.condition,
+             'click_to_load_ms': round(body.click_to_load_ms, 1),
+             'navigation_load_ms': round(body.navigation_load_ms, 1) if body.navigation_load_ms is not None else None,
+             'transfer_size': max(0, body.transfer_size) if body.transfer_size is not None else None,
+             'delivery_type': (body.delivery_type or '')[:24],
+             'prefetch_completed': bool(body.prefetch_completed), 'captured_at': time.time()}
+    event_path = Path(os.getenv('ALO_BROWSER_EXPERIMENT_FILE', str(ROOT / 'collected' / 'browser_prefetch_events.json')))
+    event_path.parent.mkdir(parents=True, exist_ok=True)
+    with _experiment_lock:
+        try:
+            rows = json.loads(event_path.read_text(encoding='utf-8')) if event_path.exists() else []
+        except (OSError, json.JSONDecodeError):
+            rows = []
+        cutoff = time.time() - 7 * 24 * 60 * 60
+        rows = [row for row in rows if row.get('captured_at', 0) >= cutoff]
+        rows.insert(0, event)
+        temp_path = event_path.with_suffix('.tmp')
+        temp_path.write_text(json.dumps(rows[:2000]), encoding='utf-8')
+        temp_path.replace(event_path)
+    return {'stored': True}
+
+
+@app.get('/api/prefetch/experiment-results')
+def prefetch_experiment_results():
+    event_path = Path(os.getenv('ALO_BROWSER_EXPERIMENT_FILE', str(ROOT / 'collected' / 'browser_prefetch_events.json')))
+    with _experiment_lock:
+        try:
+            events = json.loads(event_path.read_text(encoding='utf-8')) if event_path.exists() else []
+        except (OSError, json.JSONDecodeError):
+            events = []
+    cutoff = time.time() - 7 * 24 * 60 * 60
+    events = [event for event in events if event.get('captured_at', 0) >= cutoff][:2000]
+    groups = {'control': [], 'prefetch': []}
+    for event in events:
+        if event.get('condition') in groups:
+            groups[event['condition']].append(event)
+    def summarize(rows):
+        click = [r['click_to_load_ms'] for r in rows]
+        load = [r['navigation_load_ms'] for r in rows if r.get('navigation_load_ms') is not None]
+        transferred = [r['transfer_size'] for r in rows if r.get('transfer_size') is not None]
+        return {'n': len(rows), 'median_click_to_load_ms': round(statistics.median(click), 1) if click else None,
+                'median_navigation_load_ms': round(statistics.median(load), 1) if load else None,
+                'median_transfer_bytes': round(statistics.median(transferred), 0) if transferred else None,
+                'prefetch_completed_rate': round(sum(bool(r.get('prefetch_completed')) for r in rows) / len(rows), 3) if rows else None,
+                'browser_cache_hint_rate': round(sum(r.get('delivery_type') == 'cache' or (r.get('transfer_size') == 0 and r.get('navigation_load_ms') is not None) for r in rows) / len(rows), 3) if rows else None}
+    control, treatment = summarize(groups['control']), summarize(groups['prefetch'])
+    baseline = control['median_click_to_load_ms']
+    treatment_ms = treatment['median_click_to_load_ms']
+    improvement = round((baseline - treatment_ms) / baseline * 100, 1) if baseline and treatment_ms is not None else None
+    per_site = {site: {'control': [], 'prefetch': []}
+                for site in ('reddit', 'stackoverflow', 'medium', 'substack')}
+    for event in events:
+        host = urlparse(event['source_url']).hostname or 'unknown'
+        site = next((name for name, suffixes in {
+            'reddit': ('reddit.com',), 'stackoverflow': ('stackoverflow.com',),
+            'medium': ('medium.com',), 'substack': ('substack.com',)
+        }.items() if any(host == suffix or host.endswith('.' + suffix) for suffix in suffixes)), host.removeprefix('www.'))
+        per_site.setdefault(site, {'control': [], 'prefetch': []})[event['condition']].append(event)
+    site_results = {}
+    for site, conditions in per_site.items():
+        c, p = summarize(conditions['control']), summarize(conditions['prefetch'])
+        cm, pm = c['median_click_to_load_ms'], p['median_click_to_load_ms']
+        site_results[site] = {'control': c, 'prefetch': p,
+            'median_click_to_load_improvement_pct': round((cm - pm) / cm * 100, 1) if cm and pm is not None else None}
+    return {'control': control, 'prefetch': treatment, 'median_click_to_load_improvement_pct': improvement,
+            'per_site': site_results,
+            'storage': 'Local JSON file with seven-day retention',
+            'note': 'Directional browser measurements, not randomized unless you alternate fresh-profile control and prefetch runs. At most 2,000 events are retained for 7 days.'}
+
+
 # ---------- OS agent: system-wide telemetry (see agent/telemetry.py) ----------
 from agent.telemetry import Telemetry  # noqa: E402
 
 TELE = Telemetry()
-TELE.start()
+if os.getenv('ALO_AGENT_ENABLED', 'true').lower() not in {'0', 'false', 'no'}:
+    TELE.start()
+else:
+    TELE.enabled = False
 
 
 class ToggleIn(BaseModel):

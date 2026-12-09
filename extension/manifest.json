@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
   "name": "ALO - Adaptive Latency Optimization",
-  "version": "0.1.0",
-  "description": "Applies safe page-load optimizations to sites you open and reports real load times to your local ALO dashboard.",
-  "permissions": ["storage"],
+  "version": "0.5.0",
+  "description": "Applies ALO optimizations and eagerly fetches eligible same-origin links before they are clicked.",
+  "permissions": ["storage", "tabs"],
   "host_permissions": ["http://localhost:8000/*"],
   "background": { "service_worker": "background.js" },
   "action": { "default_popup": "popup.html", "default_title": "ALO" },

@@ -12,13 +12,16 @@ A dashboard shows predictions next to the load times measured in the browser.
 |---|---|---|
 | Data collector | `collect.py`, `urls.txt` | Loads URLs in headless Chromium (Playwright) under simulated networks / CPU / cache / blocking variants and records timings, bytes, CPU. |
 | Training / evaluation | `train_new.py`, `train_model.py`, `train_savings.py` | `train_new.py` evaluates models on `collected/runs.csv`; `train_model.py` exports the model the API uses; `train_savings.py` writes `model/savings_calibration.json` (measured image effect per network, used for the per-method savings). |
+| **RL load-time predictor experiment** | `rl_model/` | Visits domains from `page_runs_clean.csv`, trains a 30-epoch contextual RL predictor, logs per-epoch loss, and compares regression metrics with Extra Trees and a decision tree. |
 | Legacy training (first dataset) | `clean.py`, `train_tree.py`, `train_v2.py`, `train_all.py`, `new_preprocessed.csv`, `page_runs*.csv` | Original 71-site experiments. `train_all.py` produced `reports/results.json` and the `reports/fig_*.png` figures (old data only). |
 | API + dashboard | `api/main.py`, `ui/` | FastAPI serves predictions at `/api/*` and the dashboard at `/`. |
 | **OS agent** | `agent/telemetry.py`, `agent/tray.py`, `agent/alo_agent.pyw` | Background Windows agent with a tray On/Off switch. Measures the network of **every** application (no browser needed) and feeds the dashboard's *OS Agent* page. See section 4b. |
 | Browser extension | `extension/` | Chrome MV3 extension: applies optimizations to pages you open and reports measured load time to the API. |
+| **Browser link-prefetch experiment** | `extension/content.js`, `extension/background.js`, `/prefetch.html`, `api/main.py` | Locally fetches eligible same-origin links on any HTTP(S) page and records click-to-load observations. Does not require Kubernetes or Redis. |
+| Legacy HTTP/3 scheduling simulator | `experiments/http3_drp/simulate.py` | Earlier synthetic resource-order experiment; the current load-time prediction RL experiment is in `rl_model/`. |
 | Reports | `ALO_Training_Report.md` (current), `reports/ALO_Training_Report_v1_71sites.md` (old) | Results and limits. Read `ALO_Training_Report.md` first. |
 | Saved models | `model/alo_et.joblib` (**predictor** used by the API: Extra Trees, 4 page features + network, with the calibrated prediction range), `model/alo_tree.joblib` (single tree, used only for the readable rules / decision path), `model/url_profiles.json`, `model/savings_calibration.json`, `model/alo_extratrees.joblib` (old, not wired in), `model/v1_old/`, `model/v2_backup/` (previous exports) | |
-| Helpers | `start_alo.bat`, `run_tomorrow.bat` | Start the API; run the long data collection + retrain. |
+| Helpers | `start_alo.bat`, `run_tomorrow.bat` | Start the local API or run the long data collection + retrain. |
 
 ## 2. Setup
 
@@ -37,12 +40,24 @@ If it bothers you, install `numpy<2.3`.
 ## 3. Run the dashboard + API
 
 ```
-python -m uvicorn api.main:app --port 8000      # or double-click start_alo.bat
+python -m uvicorn api.main:app --reload --port 8000      # or double-click start_alo.bat
 ```
 
 Open http://localhost:8000. The bottom-left of the dashboard says "Live (API connected)" when it is talking to the real
 backend. If the API is unreachable the UI silently falls back to **mock data** (`ui/api.js`), so check that badge and that
 the Model page shows 967 runs / 279 sites.
+
+### Browser link-prefetch experiment (no Kubernetes)
+
+Start the same local API with `start_alo.bat`, then open <http://localhost:8000/prefetch.html>. Reload the unpacked
+extension from `chrome://extensions`, enable **Prefetch likely content links**, and visit an HTTP(S) page. Eligible
+same-origin links are fetched in the background, with at most three requests active at once; dynamically added links are
+also queued. Common ad/sponsored containers and action URLs are skipped. Click links to collect treatment trials. Turn
+the option off and reload the source page for control trials. Results are stored locally in
+`collected/browser_prefetch_events.json` for seven days
+(up to 2,000 events), with per-site and overall median comparisons. Chrome controls whether a prefetched response can be
+reused because of site cache headers or browser policies, so a completed fetch does not guarantee that clicking avoids
+all network traffic.
 
 API endpoints (`api/main.py`):
 

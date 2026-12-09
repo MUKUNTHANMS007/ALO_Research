@@ -3,6 +3,7 @@ __pycache__/
 .venv/
 collected/*_log*.txt
 collected/live_runs.jsonl
+collected/browser_prefetch_events.json
 collected/*_output.txt
 network_requests.csv
 collected/os_*.csv

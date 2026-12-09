@@ -1,6 +1,10 @@
 @echo off
-REM Starts the ALO API + dashboard on http://localhost:8000 (keep this window open while browsing).
-cd /d "%~dp0"
-start "" http://localhost:8000
-python -m uvicorn api.main:app --port 8000
-pause
+setlocal
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0start_alo.ps1"
+if errorlevel 1 (
+  echo.
+  echo ALO failed to start. Review the message above.
+  pause
+  exit /b 1
+)
+endlocal

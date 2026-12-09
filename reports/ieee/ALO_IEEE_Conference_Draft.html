@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+  <meta charset="utf-8" />
+  <meta name="generator" content="pandoc" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
+  <title>ALO_IEEE_Conference_Draft</title>
+  <style>
+    /* Default styles provided by pandoc.
+    ** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
+    */
+    span.smallcaps{font-variant: small-caps;}
+    div.columns{display: flex; gap: min(4vw, 1.5em);}
+    div.column{flex: auto; overflow-x: auto;}
+    div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+    /* The extra [class] is a hack that increases specificity enough to
+       override a similar rule in reveal.js */
+    ul.task-list[class]{list-style: none;}
+    ul.task-list li input[type="checkbox"] {
+      font-size: inherit;
+      width: 0.8em;
+      margin: 0 0.8em 0.2em -1.6em;
+      vertical-align: middle;
+    }
+    .display.math{display: block; text-align: center; margin: 0.5rem auto;}
+  </style>
+  <link rel="stylesheet" href="ieee-preview.css" />
+</head>
+<body>
+<p>Adaptive Latency Prediction and Browser-Side Optimisation for Web
+Applications</p>
+<p>Author name(s) to be inserted after the target IEEE venue confirms
+its review policy</p>
+<p>Affiliation, city, country, and corresponding-author email to be
+inserted before submission</p>
+<p>Abstract--Web applications experience substantial load-time variation
+across page weights and network conditions, whereas client-side
+optimisation decisions are often made without a pre-load estimate of
+likely benefit. This paper presents Adaptive Latency Optimization (ALO),
+a browser-oriented system that predicts page-load time from total,
+script, and image bytes, request count, and network profile, then
+exposes a calibrated prediction range and qualified resource-specific
+recommendations. A controlled Chromium collection produced 967
+successful cold-cache baseline runs from 279 websites under three
+simulated network profiles. Evaluation used five-fold cross-validation
+repeated three times with groups defined by website, preventing
+observations from the same website from occurring in both training and
+test folds. The deployed Extra Trees predictor achieved a mean R2 of
+0.748 on log-transformed load time, with 4.5 s mean and 1.6 s median
+absolute error. A paired, order-aware image-removal study found a
+measurable association between image share and load-time reduction on
+the simulated Slow 3G profile, but no statistically distinguishable
+effect on the faster profiles. The results support network-aware,
+uncertainty-qualified guidance rather than universal optimisation
+claims.</p>
+<p>Index Terms--browser performance, latency prediction, machine
+learning, web engineering, web optimisation.</p>
+<h1 id="i.-introduction">I. INTRODUCTION</h1>
+<p>Web performance depends jointly on application design, resource
+composition, protocol behaviour, server response, and the network path
+experienced by a user. Resource Timing provides browser-visible transfer
+and timing information that can support measurement-based engineering
+[1]. A browser-side intervention, however, needs an estimate before the
+load to be improved is known. Features captured during navigation, such
+as time to first byte, are unsuitable for this pre-load decision because
+they leak information from the target outcome.</p>
+<p>Adaptive Latency Optimization (ALO) is a prototype that collects
+controlled browsing observations, estimates load time from page-weight
+and network descriptors, and exposes recommendations through a FastAPI
+dashboard and Chrome extension. This paper asks whether a compact,
+pre-load feature set predicts latency on unseen websites and whether
+image removal has a repeatable network-dependent association with
+load-time change. It does not claim that every browser optimisation
+improves every site.</p>
+<p>The contributions are a compact page-weight predictor,
+website-grouped repeated cross-validation, a held-out-error uncertainty
+interval, and an order-aware paired experiment for image removal. These
+choices distinguish predictive usefulness from causal claims about the
+extension.</p>
+<h1 id="ii.-system-design">II. SYSTEM DESIGN</h1>
+<p>ALO contains a Chromium-based collector, a predictor service, a
+browser extension, and a dashboard. The collector records page-load
+duration and resource composition under controlled cache, CPU, and
+network settings. The predictor receives total network bytes, script
+bytes, image bytes, request count, and a simulated network profile.
+Resource Timing entries provide disclosed transfer sizes; where
+cross-origin resources do not disclose size, the extension uses a
+type-specific median estimate.</p>
+<p>The deployed model is an Extra Trees regressor with 300 trees and
+minimum leaf size two. The target is z = log(1 + y), where y is
+page-load time in milliseconds; the output is transformed back as y_hat
+= exp(f(x)) - 1. Randomized tree ensembles capture nonlinear
+interactions without assuming a parametric latency relation [2]. A
+readable single decision tree is retained for the dashboard, but Extra
+Trees is used for prediction.</p>
+<p>Prediction ranges are calibrated from held-out residual quantiles by
+network profile and predicted-speed bucket. Ensemble-tree spread was
+overconfident: its nominal 80% interval covered 67% of held-out pages.
+The residual approach achieved 77.8% cross-fitted coverage overall and
+is presented as a likely range, not a coverage guarantee.</p>
+<h1 id="iii.-experimental-method">III. EXPERIMENTAL METHOD</h1>
+<p>The dataset contains 967 usable cold-cache baseline observations from
+279 websites. Inclusion required a successful baseline navigation, 1x
+CPU, more than one request, and load time above 100 ms. Network profiles
+were No_Throttle, Fast_4G (40 ms round-trip time and 9 Mbit/s), and
+Slow_3G (400 ms and 400 kbit/s). Failed navigations were logged but
+excluded from regression, creating survivorship bias for slow pages.</p>
+<p>Evaluation uses five folds repeated three times, grouping all
+observations from a website into one fold. This prevents related runs
+from a site appearing in both training and test data. The primary
+measure is R2 on the log target, alongside mean and median absolute
+error after inverse transformation. The median estimate is the
+non-learning baseline.</p>
+<p>The image experiment compares the baseline with a no_images variant.
+Earlier breadth-first measurements had a median 71-hour separation and
+showed drift. The reported analysis focuses on 253 adjacent pairs
+collected within one hour, alternating condition order. Saving is
+modelled against image-byte share and an indicator for whether image
+removal ran second. Complete image removal is an upper bound, not an
+estimate of every practical image optimisation.</p>
+<ol type="I">
+<li><p>TABLE I. WEBSITE-GROUPED CROSS-VALIDATION ON THE 967-RUN
+DATASET</p></li>
+</ol>
+<table>
+<colgroup>
+<col style="width: 33%" />
+<col style="width: 33%" />
+<col style="width: 33%" />
+</colgroup>
+<thead>
+<tr>
+<th>Model</th>
+<th>R2 (log target)</th>
+<th>Absolute error</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Median estimate</td>
+<td>n/a</td>
+<td>12.1 s mean</td>
+</tr>
+<tr>
+<td>Decision tree</td>
+<td>0.698 +/- 0.027</td>
+<td>5.0 s mean; 1.9 s median</td>
+</tr>
+<tr>
+<td>Extra Trees (deployed)</td>
+<td>0.748 +/- 0.026</td>
+<td>4.5 s mean; 1.6 s median</td>
+</tr>
+</tbody>
+</table>
+<h1 id="iv.-results-and-discussion">IV. RESULTS AND DISCUSSION</h1>
+<p>Table I reports held-out-site performance. The compact Extra Trees
+predictor achieved R2 = 0.748 +/- 0.026 and reduced mean absolute error
+to 4.5 s from the 12.1 s median-estimate baseline. It outperformed the
+readable decision tree in all 15 paired held-out folds, with mean delta
+R2 = 0.050 and Wilcoxon p = 0.0001. The compact feature set was retained
+because seven additional composition features changed unseen-site
+performance by only delta R2 = 0.003 (p = 0.93).</p>
+<p>Network profile is the dominant input. Held-out permutation
+importance was 0.98 for profile, 0.23 for total bytes, 0.14 for script
+bytes, 0.11 for request count, and 0.05 for image bytes. Performance was
+highest on Slow_3G (R2 = 0.92; mean error 3.3 s), followed by Fast_4G
+(R2 = 0.64; 6.1 s) and No_Throttle (R2 = 0.53; 3.6 s). Fast_4G remains
+the principal error case, suggesting unobserved server, CDN, or protocol
+factors.</p>
+<p>The image experiment supports a conditional conclusion. On 62
+adjacent Slow_3G pairs, the image-share slope was 0.94 with a 90%
+interval of 0.88 to 0.97. On Fast_4G, the slope was 0.02 (90% interval
+-0.14 to 0.56); on No_Throttle, it was 0.06 (-0.15 to 0.66). The
+fast-network effects are not distinguishable from zero, so the evidence
+supports image-related savings only on the simulated
+bandwidth-constrained profile.</p>
+<p>A separate one-run-per-condition extension comparison included 25
+sites. Fifteen sites were faster, with a 148 ms median and 307 ms mean
+load-time difference. This is descriptive rather than causal because it
+lacks repeated runs, controlled server state, and rendering-metric
+analysis.</p>
+<h1 id="v.-threats-to-validity">V. THREATS TO VALIDITY</h1>
+<p>Measurements came from one machine with simulated profiles and cannot
+represent all radio, congestion, routing, device, or server variation.
+Slow_3G timeouts disproportionately remove heavy baseline pages: 40% of
+baseline runs but 26% of no_images runs timed out. The image estimate
+therefore describes pages that completed within the timeout.</p>
+<p>The model estimates load time, not a complete user experience. First
+Contentful Paint, Largest Contentful Paint, and responsiveness can
+change differently when work is deferred. Resource Timing can hide
+cross-origin transfer sizes, and type-specific median estimates can be
+wrong for a particular page. The study compares model families on one
+dataset; it is not a benchmark against every web-performance system.</p>
+<h1 id="vi.-conclusion">VI. CONCLUSION</h1>
+<p>ALO shows that a compact pre-load feature set can give useful
+held-out-site latency estimates under controlled network profiles. The
+Extra Trees predictor obtained R2 = 0.748 +/- 0.026 with 4.5 s mean
+absolute error across 967 successful cold-cache runs from 279 websites.
+Its uncertainty range is calibrated on held-out errors, and its
+recommendations are deliberately qualified. Future work should add
+replicated paired measurements for scripts, fonts, and media; include
+real-device and real-network diversity; and evaluate rendering and
+responsiveness alongside page-load time.</p>
+<h1 id="acknowledgment">ACKNOWLEDGMENT</h1>
+<p>To be completed by the authors. Remove this section if no
+acknowledgement is required.</p>
+<h1 id="references">REFERENCES</h1>
+<ol type="1">
+<li><p>[1] W3C, "Resource Timing Level 2," W3C Recommendation, 2022.
+[Online]. Available: https://www.w3.org/TR/resource-timing-2/</p></li>
+<li><p>[2] P. Geurts, D. Ernst, and L. Wehenkel, "Extremely randomized
+trees," Machine Learning, vol. 63, no. 1, pp. 3-42, 2006, doi:
+10.1007/s10994-006-6226-1.</p></li>
+<li><p>[3] L. Breiman, "Random forests," Machine Learning, vol. 45, no.
+1, pp. 5-32, 2001, doi: 10.1023/A:1010933404324.</p></li>
+<li><p>[4] J. R. Quinlan, C4.5: Programs for Machine Learning. San
+Mateo, CA, USA: Morgan Kaufmann, 1993.</p></li>
+<li><p>[5] Chromium Authors, "Chrome DevTools Protocol: Network
+emulation," 2026. [Online]. Available:
+https://chromedevtools.github.io/devtools-protocol/tot/Network/</p></li>
+<li><p>[6] W3C, "Navigation Timing Level 2," W3C Recommendation, 2020.
+[Online]. Available: https://www.w3.org/TR/navigation-timing-2/</p></li>
+<li><p>[7] J. Demsar, "Statistical comparisons of classifiers over
+multiple data sets," Journal of Machine Learning Research, vol. 7, pp.
+1-30, 2006.</p></li>
+</ol>
+</body>
+</html>
