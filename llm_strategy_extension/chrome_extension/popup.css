@@ -1,0 +1,26 @@
+:root { color-scheme: light; font: 13px/1.45 system-ui, sans-serif; color: #10243a; background: #f8fafc; }
+* { box-sizing: border-box; }
+body { width: 340px; margin: 0; padding: 16px; }
+header { margin-bottom: 14px; }
+.eyebrow { color: #087f8c; font-size: 10px; font-weight: 750; letter-spacing: .12em; }
+h1 { font-size: 19px; margin: 3px 0 0; }
+h2 { font-size: 13px; margin: 0; }
+.status { border-radius: 8px; padding: 8px 10px; margin-bottom: 12px; background: #e8eef5; color: #42566b; }
+.status.ok { color: #17633d; background: #e7f7ed; }
+.status.bad { color: #8f3b24; background: #fff0eb; }
+section { padding: 12px; margin: 10px 0; background: white; border: 1px solid #e3eaf1; border-radius: 10px; }
+.row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 9px; }
+.picked-label { color: #526579; font-size: 10px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.picked-strategy { margin-top: 3px; color: #087f8c; font-size: 18px; font-weight: 750; }
+.picked-source { min-height: 16px; margin: 1px 0 10px; color: #526579; font-size: 11px; }
+.switch { display: flex; align-items: center; gap: 5px; color: #526579; font-size: 11px; }
+select, button { width: 100%; border-radius: 7px; padding: 9px; font: inherit; }
+select { border: 1px solid #cbd5e1; background: white; }
+button { cursor: pointer; margin-top: 8px; border: 1px solid #cbd5e1; color: #19344d; background: #fff; }
+button.primary { color: white; background: #087f8c; border-color: #087f8c; font-weight: 650; }
+button:disabled { opacity: .6; cursor: wait; }
+.result { min-height: 35px; margin-top: 10px; padding: 8px; border-radius: 7px; background: #f1f6f9; color: #40566c; }
+.history { color: #526579; }
+.history p { margin: 8px 0 0; font-size: 10px; }
+#signals { font-size: 12px; margin-top: 7px; color: #19344d; }
+code { font-size: 10px; }

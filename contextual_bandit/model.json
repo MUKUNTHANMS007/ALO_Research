@@ -1,0 +1,129 @@
+{
+  "algorithm": "linear contextual bandit; full-feedback offline training",
+  "arms": [
+    "browser_order",
+    "critical_first",
+    "visual_first"
+  ],
+  "features": [
+    "context_total_bytes",
+    "context_script_bytes",
+    "context_requests",
+    "context_image_share",
+    "network_No_Throttle",
+    "network_Fast_4G",
+    "network_Slow_3G"
+  ],
+  "scaler_mean": [
+    14.01426266839856,
+    12.988327037867526,
+    4.122597006538864,
+    0.21820768141437646,
+    1.0,
+    0.0,
+    0.0
+  ],
+  "scaler_scale": [
+    1.4862715480890163,
+    1.6846974829451884,
+    1.3515721143358945,
+    0.18470930829715937,
+    1.0,
+    1.0,
+    1.0
+  ],
+  "reward": "negative screenshot-based SI approximation in seconds",
+  "weights": [
+    [
+      -0.0005368618698456626,
+      -0.007409107234984323,
+      -0.003942811532498595,
+      0.017257923655798747,
+      0.0,
+      0.0,
+      0.0,
+      -0.050779217496466154
+    ],
+    [
+      -0.0011554920713602625,
+      -0.011877795748611763,
+      -0.0008100641513719906,
+      0.017659663040638374,
+      0.0,
+      0.0,
+      0.0,
+      -0.07039507253922292
+    ],
+    [
+      -0.018465321797473296,
+      -0.020333336412096895,
+      -0.019059791353160833,
+      -0.004999530133661584,
+      0.0,
+      0.0,
+      0.0,
+      -0.04022255424683196
+    ]
+  ],
+  "epochs": 30,
+  "alpha": 0.004,
+  "trained_at_utc": "2026-12-09T07:40:24.973160+00:00",
+  "metrics": {
+    "objective": "minimize screenshot-based Speed Index approximation (lower is better)",
+    "metric_definition": "10-fps viewport screenshots; mean pixel distance from final screenshot integrated over time; not official WebPageTest SI",
+    "training_domains": [
+      "duckduckgo.com",
+      "www.apple.com",
+      "www.bbc.co.uk",
+      "www.naver.com",
+      "www.paypal.com",
+      "www.quora.com",
+      "www.wikipedia.org",
+      "www.yahoo.co.jp",
+      "ya.ru"
+    ],
+    "validation_domains": [
+      "www.linkedin.com",
+      "www.reddit.com"
+    ],
+    "test_domains": [
+      "www.fandom.com",
+      "www.whatsapp.com"
+    ],
+    "training_trials": 25,
+    "validation_trials": 4,
+    "test_trials": 6,
+    "epochs": 30,
+    "alpha": 0.004,
+    "arms": [
+      "browser_order",
+      "critical_first",
+      "visual_first"
+    ],
+    "heldout_scores": {
+      "browser_order": {
+        "n": 2,
+        "mean_si_ms_approx": 485.76,
+        "median_si_ms_approx": 485.76
+      },
+      "critical_first": {
+        "n": 2,
+        "mean_si_ms_approx": 2946.41,
+        "median_si_ms_approx": 2946.41
+      },
+      "visual_first": {
+        "n": 2,
+        "mean_si_ms_approx": 651.02,
+        "median_si_ms_approx": 651.02
+      },
+      "bandit_policy_on_test_sites": {
+        "n_sites": 2,
+        "mean_selected_si_ms_approx": 472.25,
+        "median_selected_si_ms_approx": 472.25,
+        "mean_si_reduction_vs_browser_order_pct": 2.78,
+        "note": "Offline counterfactual selection: all arms were measured on each test site; this is not a live bandit rollout."
+      }
+    },
+    "warning": "A contextual bandit applied to web prioritization is not by itself novel. This is a client-side request-gating prototype, not server-side HTTP/3 reprioritization."
+  }
+}

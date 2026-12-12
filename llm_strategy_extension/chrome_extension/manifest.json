@@ -1,0 +1,16 @@
+{
+  "manifest_version": 3,
+  "name": "ALO Strategy Advisor",
+  "version": "1.0.0",
+  "description": "Use local page history and an LLM to recommend browser-side page loading strategies.",
+  "permissions": ["storage", "activeTab"],
+  "host_permissions": ["http://127.0.0.1:8765/*", "http://localhost:8765/*"],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_popup": "popup.html", "default_title": "ALO Strategy Advisor" },
+  "content_scripts": [{
+    "matches": ["http://*/*", "https://*/*"],
+    "exclude_matches": ["http://localhost:8765/*", "http://127.0.0.1:8765/*"],
+    "js": ["content.js"],
+    "run_at": "document_start"
+  }]
+}
