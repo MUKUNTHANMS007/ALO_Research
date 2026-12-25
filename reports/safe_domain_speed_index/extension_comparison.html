@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Original ALO vs LLM Strategy Advisor</title>
+<style>
+  @page { size: A4; margin: 15mm 14mm 16mm; }
+  :root { --ink:#10243a; --muted:#526579; --teal:#0f766e; --teal-pale:#e8f5f3; --line:#dbe4ec; --paper:#fff; }
+  * { box-sizing:border-box; }
+  body { margin:0; color:var(--ink); background:var(--paper); font:10.2pt/1.48 "Segoe UI", Arial, sans-serif; }
+  .topline { height:7px; background:linear-gradient(90deg,#0f766e,#2563eb); margin:0 0 20px; }
+  .eyebrow { color:var(--teal); font-size:8pt; font-weight:700; letter-spacing:.13em; text-transform:uppercase; }
+  h1 { margin:5px 0 5px; font-size:26pt; line-height:1.12; letter-spacing:-.03em; }
+  .subtitle { margin:0; color:var(--muted); font-size:11pt; }
+  h2 { margin:22px 0 8px; font-size:14pt; line-height:1.2; }
+  .lead { margin:15px 0; padding:11px 13px; border-left:4px solid var(--teal); background:var(--teal-pale); border-radius:3px; }
+  table { width:100%; border-collapse:collapse; table-layout:fixed; font-size:9pt; }
+  th { padding:8px 9px; color:white; background:var(--ink); text-align:left; font-size:9pt; }
+  th:first-child { width:18%; }
+  td { padding:8px 9px; vertical-align:top; border-bottom:1px solid var(--line); }
+  tbody tr:nth-child(even) { background:#f6f9fb; }
+  .metric-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:9px; margin:10px 0 12px; }
+  .metric { min-height:82px; padding:11px; border:1px solid var(--line); border-radius:8px; background:#fbfdff; }
+  .metric .label { display:block; color:var(--muted); font-size:8.4pt; }
+  .metric strong { display:block; margin:3px 0; font-size:18pt; letter-spacing:-.02em; }
+  .metric small { color:var(--muted); font-size:8pt; }
+  .note { margin:9px 0; color:var(--muted); font-size:8.8pt; }
+  .footer { position:fixed; bottom:-9mm; left:0; right:0; padding-top:5px; border-top:1px solid var(--line); color:#738496; font-size:7.5pt; }
+  .footer .right { float:right; }
+  .code { font:8.3pt Consolas, "Courier New", monospace; color:#334e68; }
+  .result-table td:first-child { font-weight:650; }
+  .result-table td:not(:first-child) { text-align:center; }
+  .result-table th:not(:first-child) { text-align:center; }
+</style>
+</head>
+<body>
+<div class="topline"></div>
+<div class="eyebrow">ALO Research · Browser Performance</div>
+<h1>Original ALO vs<br>LLM Strategy Advisor</h1>
+<p class="subtitle">How each extension makes decisions, what it changes, and the 25-domain Speed Index comparison.</p>
+
+<div class="lead"><strong>In brief:</strong> The original extension applies independent checkbox settings and includes an Extra Trees load-time predictor. The newer extension asks a Groq LLM to choose one of four supported optimization strategies using page signals and matching history.</div>
+
+<h2>How they differ</h2>
+<table>
+  <thead><tr><th>Aspect</th><th>Original ALO extension</th><th>LLM Strategy Advisor</th></tr></thead>
+  <tbody>
+    <tr><td>Decision</td><td>User enables or disables individual optimizations in the popup. There is no single named strategy.</td><td>Groq selects Balanced, Visual first, Bandwidth saver, or Navigation ready. The user can also select a strategy manually.</td></tr>
+    <tr><td>Model role</td><td>An Extra Trees model predicts page load time and estimates potential savings. It reports results; it does not control the extension’s checkbox settings.</td><td>The LLM uses live browser signals and matching <span class="code">page_runs_clean.csv</span> history to choose a supported strategy.</td></tr>
+    <tr><td>Page changes</td><td>Can lazy-load images and iframes, delay dynamically inserted analytics/ad scripts, limit media preload, and add a Google Fonts preconnect.</td><td>Can lazy-load images and iframes, limit media preload, and add font hints. Navigation ready also adds prefetch hints for eligible same-origin links.</td></tr>
+    <tr><td>Link prefetch</td><td>Optional direct fetching, off by default. When enabled, it queues eligible same-origin links.</td><td>Navigation ready inserts browser <span class="code">prefetch</span> hints for up to 20 eligible links. Chrome decides whether to fetch them.</td></tr>
+    <tr><td>Local service</td><td>Extra Trees prediction API, normally at <span class="code">localhost:8000</span>.</td><td>FastAPI bridge to Groq, normally at <span class="code">127.0.0.1:8765</span>.</td></tr>
+  </tbody>
+</table>
+
+<h2>Measured Speed Index</h2>
+<p class="note">25 selected non-financial domains; 75 successful Lighthouse runs total, one run per page in each condition. Lower Speed Index is faster.</p>
+<div class="metric-grid">
+  <div class="metric"><span class="label">No extension · median</span><strong>1,918 ms</strong><small>Control reference</small></div>
+  <div class="metric"><span class="label">LLM advisor · median</span><strong>2,566 ms</strong><small>255 ms slower in paired median</small></div>
+  <div class="metric"><span class="label">Original ALO · median</span><strong>1,933 ms</strong><small>15 ms slower in paired median</small></div>
+</div>
+<table class="result-table">
+  <thead><tr><th>Extension condition</th><th>Faster pages</th><th>Same</th><th>Slower pages</th><th>Median paired change</th></tr></thead>
+  <tbody>
+    <tr><td>LLM Strategy Advisor</td><td>8 / 25</td><td>0</td><td>17 / 25</td><td>-255 ms saved</td></tr>
+    <tr><td>Original ALO extension</td><td>12 / 25</td><td>0</td><td>13 / 25</td><td>-15 ms saved</td></tr>
+  </tbody>
+</table>
+
+<h2>How to read these results</h2>
+<p>The advisor was in automatic mode and selected Balanced on 18 pages, Navigation ready on 6, and Visual first on 1. The original extension used its default settings, so link prefetch was off; its optional local service on port 8000 was unavailable during the comparison.</p>
+<p class="note">There was one run per page and condition. These results are directional, not statistically conclusive. Site content and network conditions can vary between visits.</p>
+
+<h2>Implementation</h2>
+<p class="note">Original extension: <span class="code">extension/content.js</span>, <span class="code">extension/defer_main.js</span>, <span class="code">api/main.py</span>. LLM advisor: <span class="code">llm_strategy_extension/chrome_extension/content.js</span>, <span class="code">llm_strategy_extension/advisor.py</span>, <span class="code">llm_strategy_extension/server.py</span>.</p>
+
+<div class="footer">ALO Research · Speed Index experiment <span class="right">12 December 2026</span></div>
+</body>
+</html>

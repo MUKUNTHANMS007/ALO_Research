@@ -14,6 +14,7 @@
     <div id="pickedStrategy" class="picked-strategy">Loading…</div>
     <div id="pickedSource" class="picked-source"></div>
     <div class="row"><h2>Strategy</h2><label class="switch"><input id="automatic" type="checkbox"><span>LLM picks</span></label></div>
+    <label style="display:flex;gap:8px;align-items:center;padding:4px 0"><input type="checkbox" id="block"> Block ads &amp; analytics</label>
     <select id="strategy" aria-label="Optimization strategy">
       <option value="balanced">Balanced</option>
       <option value="visual_first">Visual first</option>
@@ -29,6 +30,7 @@
     <div id="signals">Open a regular web page to inspect its available signals.</div>
     <p>Recommendations use this page’s available browser signals and matching history from <code>page_runs_clean.csv</code>. Gemini confidence is not measured accuracy. Browser hints are best effort; they cannot change the website’s server behavior.</p>
   </section>
-  <script src="popup.js"></script>
+  <script src="block.js"></script>
+<script src="popup.js"></script>
 </body>
 </html>

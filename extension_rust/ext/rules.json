@@ -1,0 +1,69 @@
+[
+  {
+    "id": 1,
+    "priority": 1,
+    "action": {
+      "type": "block"
+    },
+    "condition": {
+      "requestDomains": [
+        "google-analytics.com",
+        "analytics.google.com",
+        "googletagmanager.com",
+        "googletagservices.com",
+        "doubleclick.net",
+        "googlesyndication.com",
+        "googleadservices.com",
+        "adservice.google.com",
+        "connect.facebook.net",
+        "hotjar.com",
+        "hotjar.io",
+        "clarity.ms",
+        "segment.com",
+        "segment.io",
+        "mixpanel.com",
+        "amplitude.com",
+        "fullstory.com",
+        "optimizely.com",
+        "scorecardresearch.com",
+        "quantserve.com",
+        "taboola.com",
+        "outbrain.com",
+        "criteo.com",
+        "criteo.net",
+        "adnxs.com",
+        "static.ads-twitter.com",
+        "analytics.twitter.com",
+        "amazon-adsystem.com",
+        "rubiconproject.com",
+        "pubmatic.com",
+        "openx.net",
+        "casalemedia.com",
+        "adsrvr.org",
+        "moatads.com",
+        "chartbeat.com",
+        "chartbeat.net",
+        "newrelic.com",
+        "nr-data.net",
+        "mc.yandex.ru",
+        "bat.bing.com",
+        "ads.linkedin.com",
+        "snap.licdn.com",
+        "analytics.tiktok.com"
+      ],
+      "domainType": "thirdParty",
+      "resourceTypes": [
+        "script",
+        "image",
+        "xmlhttprequest",
+        "sub_frame",
+        "ping",
+        "media",
+        "font",
+        "stylesheet",
+        "websocket",
+        "other"
+      ]
+    }
+  }
+]
