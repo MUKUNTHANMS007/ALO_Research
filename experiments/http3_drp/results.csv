@@ -1,0 +1,7 @@
+context,network,device,condition,episodes,mean_fcp_ms,mean_plt_ms,selected_policy,policy_counts
+wifi_pc,wifi,pc,round_robin,100,547.28,1356.02,round_robin,
+wifi_pc,wifi,pc,drp_rl,100,107.63,1370.23,critical_then_small,critical_then_small:100
+mobile_4g,4g,mobile,round_robin,100,1608.78,3800.92,round_robin,
+mobile_4g,4g,mobile,drp_rl,100,331.31,3864.55,critical_then_small,critical_then_small:100
+mobile_slow,slow,mobile,round_robin,100,30750.36,76552.84,round_robin,
+mobile_slow,slow,mobile,drp_rl,100,5190.75,76662.45,render_blocking,render_blocking:100

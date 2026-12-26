@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ALO Strategy Advisor</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header><div class="eyebrow">ALO · PAGE STRATEGY</div><h1>Loading advisor</h1></header>
+  <div id="service" class="status">Checking local advisor…</div>
+  <section>
+    <div class="picked-label">Picked strategy</div>
+    <div id="pickedStrategy" class="picked-strategy">Loading…</div>
+    <div id="pickedSource" class="picked-source"></div>
+    <div class="row"><h2>Strategy</h2><label class="switch"><input id="automatic" type="checkbox"><span>LLM picks</span></label></div>
+    <label style="display:flex;gap:8px;align-items:center;padding:4px 0"><input type="checkbox" id="block"> Block ads &amp; analytics</label>
+    <select id="strategy" aria-label="Optimization strategy">
+      <option value="balanced">Balanced</option>
+      <option value="visual_first">Visual first</option>
+      <option value="bandwidth_saver">Bandwidth saver</option>
+      <option value="navigation_ready">Navigation ready</option>
+    </select>
+    <button id="recommend" class="primary">Ask LLM for a recommendation</button>
+    <button id="apply">Apply to this page</button>
+    <div id="result" class="result">Choose a strategy or ask the LLM for one.</div>
+  </section>
+  <section class="history">
+    <h2>Page signals</h2>
+    <div id="signals">Open a regular web page to inspect its available signals.</div>
+    <p>Recommendations use this page’s available browser signals and matching history from <code>page_runs_clean.csv</code>. Gemini confidence is not measured accuracy. Browser hints are best effort; they cannot change the website’s server behavior.</p>
+  </section>
+  <script src="block.js"></script>
+<script src="popup.js"></script>
+</body>
+</html>

@@ -1,0 +1,6 @@
+[15/47] https://www.temu.com rust: rc=0 runs=3 reports=9 99.9s
+[15/47] https://www.temu.com none: rc=0 runs=3 reports=0 86.0s
+[15/47] https://www.temu.com js: rc=1 runs=1 reports=9 53.4s
+[21/47] https://www.nytimes.com none: rc=1 runs=1 reports=0 42.3s
+[21/47] https://www.nytimes.com js: rc=1 runs=1 reports=3 48.7s
+[21/47] https://www.nytimes.com rust: rc=1 runs=1 reports=3 45.9s

@@ -1,0 +1,58 @@
+{
+  "objective": "minimize screenshot-based Speed Index approximation (lower is better)",
+  "metric_definition": "10-fps viewport screenshots; mean pixel distance from final screenshot integrated over time; not official WebPageTest SI",
+  "training_domains": [
+    "duckduckgo.com",
+    "www.apple.com",
+    "www.bbc.co.uk",
+    "www.naver.com",
+    "www.paypal.com",
+    "www.quora.com",
+    "www.wikipedia.org",
+    "www.yahoo.co.jp",
+    "ya.ru"
+  ],
+  "validation_domains": [
+    "www.linkedin.com",
+    "www.reddit.com"
+  ],
+  "test_domains": [
+    "www.fandom.com",
+    "www.whatsapp.com"
+  ],
+  "training_trials": 25,
+  "validation_trials": 4,
+  "test_trials": 6,
+  "epochs": 30,
+  "alpha": 0.004,
+  "arms": [
+    "browser_order",
+    "critical_first",
+    "visual_first"
+  ],
+  "heldout_scores": {
+    "browser_order": {
+      "n": 2,
+      "mean_si_ms_approx": 485.76,
+      "median_si_ms_approx": 485.76
+    },
+    "critical_first": {
+      "n": 2,
+      "mean_si_ms_approx": 2946.41,
+      "median_si_ms_approx": 2946.41
+    },
+    "visual_first": {
+      "n": 2,
+      "mean_si_ms_approx": 651.02,
+      "median_si_ms_approx": 651.02
+    },
+    "bandit_policy_on_test_sites": {
+      "n_sites": 2,
+      "mean_selected_si_ms_approx": 472.25,
+      "median_selected_si_ms_approx": 472.25,
+      "mean_si_reduction_vs_browser_order_pct": 2.78,
+      "note": "Offline counterfactual selection: all arms were measured on each test site; this is not a live bandit rollout."
+    }
+  },
+  "warning": "A contextual bandit applied to web prioritization is not by itself novel. This is a client-side request-gating prototype, not server-side HTTP/3 reprioritization."
+}

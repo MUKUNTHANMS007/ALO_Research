@@ -1,10 +1,128 @@
 // Applies page-level optimizations and reports the measured load time. Everything is best effort and reversible
 // (just reload with the extension off).
 (async () => {
-  const DEFAULTS = { enabled: true, lazy: true, defer: true, media: true, fonts: true };
+  const DEFAULTS = { enabled: true, lazy: true, defer: true, media: true, fonts: true, link_prefetch: false };
   let cfg = DEFAULTS;
   try { cfg = { ...DEFAULTS, ...(await chrome.storage.local.get(DEFAULTS)) }; } catch { /* use defaults */ }
   if (!cfg.enabled || window.top !== window) return;
+
+  const candidateRoutes = new Set();
+  const scheduledUrls = new Set();
+  const completedPrefetchRoutes = new Set();
+  const prefetchQueue = [];
+  let activePrefetches = 0;
+  let failedPrefetches = 0;
+  let successfulPrefetches = 0;
+  const MAX_ACTIVE_PREFETCHES = 3;
+  function reportPrefetchProgress() {
+    try {
+      chrome.runtime.sendMessage({ type: 'prefetch-progress', url: location.href,
+        scheduled: scheduledUrls.size, completed: successfulPrefetches,
+        active: activePrefetches, queued: prefetchQueue.length, failed: failedPrefetches });
+    } catch { /* diagnostics must never affect page behavior */ }
+  }
+  const observedLinkRoots = new WeakSet();
+  const linkObserver = new MutationObserver(() => queueLinkScan());
+  function observeLinkRoot(root) {
+    if (observedLinkRoots.has(root)) return;
+    observedLinkRoots.add(root);
+    linkObserver.observe(root, { childList: true, subtree: true });
+  }
+  function routeKey(raw) {
+    try { const u = new URL(raw, location.href); u.search = ''; u.hash = ''; return u.origin + u.pathname; }
+    catch { return ''; }
+  }
+  function eligibleLink(anchor) {
+    if (!anchor || anchor.hasAttribute('download')) return false;
+    const rel = (anchor.rel || '').toLowerCase().split(/\s+/);
+    if (rel.includes('sponsored')) return false;
+    if (anchor.closest('[data-ad], [data-sponsored], [aria-label*="sponsored" i], .sponsored, .advertisement, .advertising, [id*="ad-container" i], [class*="ad-container" i], [data-testid*="ad-container" i], [data-testid*="advert" i], [data-testid*="sponsor" i], [class*="promoted" i], [id*="promoted" i]')) return false;
+    const label = `${anchor.innerText || ''} ${anchor.getAttribute('aria-label') || ''}`.trim();
+    if (/\b(report this ad|sponsored|advertisement)\b/i.test(label)) return false;
+    const card = anchor.closest('article, li, [role="article"], [data-testid*="post" i], .s-post-summary, shreddit-post');
+    if (card && /\breport this ad\b|\bsponsored\b/i.test(card.innerText || '')) return false;
+    try {
+      const u = new URL(anchor.href);
+      if (!['http:', 'https:'].includes(u.protocol) || u.origin !== location.origin) return false;
+      if (u.pathname === location.pathname && !u.search) return false;
+      if (/\/(ads?|advertisements?|click|out|logout|signout|unsubscribe|delete|remove|checkout)\//i.test(u.pathname)) return false;
+      return true;
+    } catch { return false; }
+  }
+  function likelyLinks() {
+    const anchors = [];
+    function collect(root) {
+      if (!root || !root.querySelectorAll) return;
+      observeLinkRoot(root);
+      anchors.push(...root.querySelectorAll('a[href]'));
+      for (const host of root.querySelectorAll('*')) if (host.shadowRoot) collect(host.shadowRoot);
+    }
+    collect(document);
+    return anchors.filter(eligibleLink);
+  }
+  document.addEventListener('click', event => {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const anchor = event.composedPath().find(node => node instanceof HTMLAnchorElement) ||
+      (event.target && event.target.closest && event.target.closest('a[href]'));
+    if (!eligibleLink(anchor)) return;
+    const target = routeKey(anchor.href);
+    if (!target) return;
+    candidateRoutes.add(target);
+    try {
+      chrome.runtime.sendMessage({ type: 'prefetch-nav-start', source_url: location.href,
+        target_url: target, condition: cfg.link_prefetch ? 'prefetch' : 'control',
+        prefetch_completed: completedPrefetchRoutes.has(target) });
+    } catch { /* telemetry is optional */ }
+  }, true);
+  let prefetchAllowed = false;
+  function pumpPrefetchQueue() {
+    while (prefetchAllowed && activePrefetches < MAX_ACTIVE_PREFETCHES && prefetchQueue.length) {
+      const url = prefetchQueue.shift();
+      activePrefetches++;
+      reportPrefetchProgress();
+      fetch(url, { credentials: 'include', cache: 'default', mode: 'same-origin', redirect: 'follow' })
+        .then(async response => {
+          if (response.body) {
+            const reader = response.body.getReader();
+            while (!(await reader.read()).done) { /* Drain the response so cacheable bodies finish downloading. */ }
+          }
+          if (response.ok) { completedPrefetchRoutes.add(routeKey(url)); successfulPrefetches++; }
+          else failedPrefetches++;
+        })
+        .catch(() => { failedPrefetches++; })
+        .finally(() => { activePrefetches--; reportPrefetchProgress(); pumpPrefetchQueue(); });
+    }
+  }
+  function processLinks() {
+    const candidates = likelyLinks();
+    for (const anchor of candidates) {
+      const route = routeKey(anchor.href);
+      if (route) candidateRoutes.add(route);
+    }
+    if (!cfg.link_prefetch || !prefetchAllowed) return;
+    for (const anchor of candidates) {
+      const u = new URL(anchor.href);
+      u.hash = '';
+      if (scheduledUrls.has(u.href)) continue;
+      scheduledUrls.add(u.href);
+      prefetchQueue.push(u.href);
+    }
+    pumpPrefetchQueue();
+    reportPrefetchProgress();
+  }
+  chrome.runtime.sendMessage({ type: 'prefetch-link-candidates', source_url: location.href, links: [] }, response => {
+    prefetchAllowed = Boolean(response && response.enabled);
+    processLinks();
+  });
+  processLinks();
+  let scanQueued = false;
+  const queueLinkScan = () => {
+    if (scanQueued) return;
+    scanQueued = true;
+    requestAnimationFrame(() => { scanQueued = false; processLinks(); });
+  };
+  observeLinkRoot(document);
+  addEventListener('scroll', queueLinkScan, { passive: true });
 
   const stats = { lazy_images: 0, deferred_scripts: 0, media_preload: 0, fonts_preconnect: 0 };
   if (cfg.defer) {
@@ -75,12 +193,29 @@
     return { bytes, unknown, requests: res.length + 1, third_party: third };
   }
 
-  addEventListener('load', () => setTimeout(() => {
+  const reportPageComplete = () => setTimeout(() => {
     const nav = performance.getEntriesByType('navigation')[0];
     if (!nav || !(nav.loadEventEnd > 0)) return;
     try {
       chrome.runtime.sendMessage({ type: 'page-loaded', url: location.origin + location.pathname, load_ms: nav.loadEventEnd,
                                    stats, page: pageWeight(nav) });
+      chrome.runtime.sendMessage({ type: 'prefetch-nav-loaded', url: location.href,
+        navigation_load_ms: nav.loadEventEnd, transfer_size: nav.transferSize,
+        delivery_type: nav.deliveryType || '' });
     } catch { /* extension reloaded */ }
-  }, 800), { once: true });
+  }, 50);
+  if (document.readyState === 'complete') reportPageComplete();
+  else addEventListener('load', reportPageComplete, { once: true });
+
+  // SPA navigations (Reddit and parts of Medium/Substack) do not fire another
+  // window load event. Detect URL changes after a tracked click and report them.
+  let observedRoute = location.href;
+  setInterval(() => {
+    if (location.href === observedRoute) return;
+    observedRoute = location.href;
+    if (!candidateRoutes.has(routeKey(observedRoute))) return;
+    setTimeout(() => chrome.runtime.sendMessage({ type: 'prefetch-nav-loaded', url: observedRoute,
+      navigation_load_ms: null, transfer_size: null, delivery_type: '' }), 700);
+    queueLinkScan();
+  }, 250);
 })();

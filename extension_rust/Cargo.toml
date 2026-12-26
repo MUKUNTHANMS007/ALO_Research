@@ -1,0 +1,30 @@
+[package]
+name = "alo_ext"
+version = "0.6.0"
+edition = "2021"
+description = "ALO browser extension (content script, service worker and popup) written in Rust and compiled to WebAssembly"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+wasm-bindgen = { version = "=0.2.130", features = ["enable-interning"] }      # must match the wasm-bindgen CLI version used in build.sh
+wasm-bindgen-futures = "0.4.80"
+js-sys = "0.3.107"
+
+[dependencies.web-sys]
+version = "0.3.107"
+features = [
+  "AddEventListenerOptions", "Document", "DocumentFragment", "DomTokenList", "Element", "Event", "EventTarget",
+  "HtmlAnchorElement", "HtmlElement", "HtmlHeadElement", "HtmlImageElement", "HtmlInputElement", "HtmlLinkElement",
+  "HtmlMediaElement", "Location", "MouseEvent", "MutationObserver", "MutationObserverInit", "MutationRecord",
+  "Node", "NodeList", "Performance", "Response", "ShadowRoot", "Url", "Window",
+]
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = "debuginfo"

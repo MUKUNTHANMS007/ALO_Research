@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ALO Same-Origin Link Prefetch</title>
+  <link rel="stylesheet" href="prefetch.css?v=0.5.0">
+</head>
+<body>
+  <main class="wrap">
+    <header>
+      <a href="/">← Dashboard</a>
+      <h1>Same-origin link prefetch experiment</h1>
+      <p>Fetches every eligible same-origin link on any HTTP(S) page. Runs locally with the ALO API and Chrome extension.</p>
+    </header>
+    <section class="card">
+      <h2>How to collect a comparison</h2>
+      <ol>
+        <li>Reload the unpacked extension and turn on “Prefetch likely links”.</li>
+        <li>Open any HTTP(S) website. The extension queues every eligible same-origin link it finds, up to three requests at a time, including links added later.</li>
+        <li>Click a link on the page and let it finish loading.</li>
+        <li>For control runs, turn prefetch off, reload the listing page, and click a similar content link.</li>
+      </ol>
+      <p class="hint">For a fairer comparison, use fresh Chrome profiles and alternate control and prefetch runs.</p>
+      <p class="hint">The extension fetches same-origin page responses with your site session and drains each response body. It skips common ad/sponsored containers and action URLs such as logout or delete. Site cache headers, authentication, service workers, and browser policies can still prevent a click from reusing a response, so a completed fetch does not guarantee zero network traffic on click.</p>
+    </section>
+    <section class="card">
+      <h2>Results</h2>
+      <p id="status">Loading local experiment results…</p>
+      <button id="refresh-experiment">Refresh results</button>
+      <div id="experiment-results"></div>
+    </section>
+    <p class="hint">Events are stored in <code>collected/browser_prefetch_events.json</code> for up to seven days, with a 2,000 event limit.</p>
+  </main>
+  <script src="prefetch.js?v=0.5.0"></script>
+</body>
+</html>
